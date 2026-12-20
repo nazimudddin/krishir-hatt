@@ -1,0 +1,723 @@
+ASSIGNMENT 10  ·  CATEGORY: 0008
+KrishiHaat
+Farm-to-Home Harvest Pre-Order Platform
+Total Marks: 60   |   Main Part: 50   |   Challenge Part: 10
+
+Demo Live Link: https://krishihaat.vercel.app
+
+
+Candidate Selection & Job Task Letter
+Dear Candidates,
+We are pleased to inform you that you have successfully passed the first round of the selection process!! 🎉
+Your application and skills have impressed us, and we are excited to move forward with you in the next stages. We are excited to have you explore this opportunity with us. This project is designed to assess your skills, creativity, and problem-solving abilities. It will help us understand how you approach challenges and your ability to deliver high-quality solutions.
+
+
+Project Overview and Discussion
+Project Theme: Farm-to-Home Harvest Pre-Order Platform.
+What is the Project: KrishiHaat is a full-stack, role-based platform where verified farmer groups sell an upcoming harvest directly to city buyers before it is picked. An Operator (a farmer cooperative or agro-entrepreneur) posts a Harvest Batch, such as "Rajshahi Himsagar Mango, 2,000 kg, harvest on 10 June, BDT 120/kg". Buyers pre-order the number of kg they want and pay online with SSLCommerz. The Admin manages the crop list, verifies operators and watches the platform's analytics. An AI feature powered by Google Gemini helps buyers or operators inside the app.
+Why We Should Develop the Project: In Bangladesh, mangoes, lychees, aromatic rice, honey and river fish pass through 3 to 4 middlemen before they reach a city buyer. Farmers get a low price, and buyers pay more for produce they can't trace. With pre-orders, the farmer knows the demand and gets paid before harvest, and the buyer gets fresh produce at a fair price straight from the source.
+How the System Works:
+A user registers as a User (Buyer) or an Operator (Farmer group). An operator account must be verified by the Admin before it can post batches.
+The Admin creates the Crop list (master data), for example Himsagar Mango, Lychee, Chinigura Rice, Sundarbans Honey.
+A verified Operator creates a Harvest Batch for one crop, with the district, harvest date, total kg, price per kg, minimum order and delivery charge.
+Buyers browse open batches, open the details page and place a pre-order for N kg, then pay with SSLCommerz.
+After a validated payment, the order is confirmed and the batch's available kg goes down. When nothing is left, the batch shows Sold Out.
+The Operator moves the batch from Open → Dispatched → Delivered, and all of its orders follow. If the harvest fails (flood, storm), the Operator can cancel the batch, and all its paid orders become Refund Pending.
+Operator and Admin dashboards show statistics built with MongoDB aggregation.
+Stakeholders (3):
+Role
+What they do
+User (Buyer)
+Browses batches, places pre-orders, pays with SSLCommerz, tracks orders, sees payment history, uses the AI feature
+Operator (Farmer group)
+Gets verified, creates and manages harvest batches, sees the buyer list for each batch, updates batch status, cancels a failed batch
+Admin
+Manages crops (CRUD), verifies operators, manages users, monitors all batches and transactions, sees platform analytics
+
+
+Similar Websites / Design Inspiration Links:
+Chaldal (grocery delivery, Bangladesh): https://chaldal.com/
+Khaas Food (traceable produce, Bangladesh): https://www.khaasfood.com/
+Farmigo / Local Harvest style pre-order sites: https://www.localharvest.org/
+ThemeForest organic farm templates: https://themeforest.net/search/organic%20farm
+Note: Use these only for design ideas. Do not copy any website. Your design must be your own.
+
+
+Ensure the Following Things to Get 100% Mark (No Mark Will Contain)
+Include at least 20 meaningful commits on the client side & 12 meaningful commits on the server side with descriptive messages.
+Include a README.md file with the project name, purpose, live URL, admin credentials, key features, and any npm packages you have used.
+Secure frontend configuration keys using environment variables (.env.local).
+Secure your MongoDB, BetterAuth, JWT, SSLCommerz and Gemini credentials using environment variables (.env). The Gemini API key must stay on the server only.
+The server must follow the modular pattern taught in Module 57: feature-based modules (e.g. modules/crop, modules/batch, modules/order, modules/payment, modules/ai), each with its own route, controller, service and Mongoose model.
+Create a design that encourages recruiters. Color contrast should please the eye & ensure that the website has proper alignment, space, and the website does not express gobindo design.
+If we find your project similar to any project of your module / conceptual / assignment, you will get 0 and may miss the chance of any upcoming reward.
+Deployment Guideline
+If your deployment is not okay, you will get 0 and may miss the chance of our upcoming rewards.
+Ensure that your server is working perfectly on production and not throwing any CORS / 404 / 504 errors.
+Ensure that your live link is working perfectly and that it is not showing errors on landing in your system.
+⚠️ Ensure that the page doesn't throw any error on reloading from any route.
+⚠️ A logged-in user must not be redirected to Login on reloading any private route.
+Add your production domain to the BetterAuth trusted origins and to the server's CORS allowed origins.
+The SSLCommerz success_url, fail_url and cancel_url must point to your deployed server, not localhost.
+Logical Data Design & Database Architecture (5 Collections)
+Read this design before writing any code. KrishiHaat has 3 stakeholders (User, Operator, Admin) and uses exactly 5 MongoDB collections for its own data: users, crops, batches, orders, payments. Create a Mongoose model for each one inside its module.
+Note on BetterAuth: BetterAuth's MongoDB adapter stores users in its own user collection and also creates session, account and verification collections automatically. Treat BetterAuth's user collection as our users collection and add the extra fields with BetterAuth additionalFields. The auto-created auth collections are not counted in the 5.
+
+
+Collection Overview
+Collection
+Created / Updated By
+Primary Purpose
+1. users
+BetterAuth (Register) / Update Profile / Admin
+Every account, its role and profile; operators also have a farm name and a verified flag
+2. crops
+Admin (full CRUD)
+Master list of crops that batches are created from (like stations in the module)
+3. batches
+Created and managed by a verified Operator
+One upcoming harvest of one crop, with kg capacity and price
+4. orders
+Created by a User; status follows the batch
+A buyer's pre-order of N kg from one batch
+5. payments
+Created by the SSLCommerz payment flow
+Every transaction record (valid, failed or cancelled)
+
+
+1. users
+Field
+Type
+Description
+_id
+ObjectId
+Auto generated
+name, email, image
+String
+Basic profile (image uploaded through ImgBB or any image host)
+role
+String
+'user' | 'operator' | 'admin' (default 'user')
+phone
+String
+Contact number
+district
+String
+One of the 64 districts of Bangladesh
+address
+String
+Delivery address (for users) or farm address (for operators)
+farmName
+String
+Operators only, e.g. "Barind Mango Growers"
+isVerified
+Boolean
+Operators only. false on register; the Admin sets it to true
+createdAt
+Date
+Account creation time
+
+
+2. crops
+Field
+Type
+Description
+_id
+ObjectId
+Auto generated
+name
+String
+Unique, e.g. "Himsagar Mango"
+category
+String
+'Fruit' | 'Vegetable' | 'Rice & Grain' | 'Fish' | 'Honey & Dairy' | 'Spice'
+image
+String
+Crop image URL
+season
+String
+e.g. "May to July"
+description
+String
+Short description
+isActive
+Boolean
+Inactive crops cannot be used for new batches (default true)
+createdAt
+Date
+Creation time
+
+
+3. batches
+Field
+Type
+Description
+_id
+ObjectId
+Auto generated
+cropId
+ObjectId
+Reference to crops
+cropName, category
+String
+Copied from the crop
+title
+String
+e.g. "Rajshahi Himsagar Mango, early harvest"
+description
+String
+Details about the farm, quality and packing
+image
+String
+Batch image URL
+district
+String
+Where it is grown
+harvestDate
+Date
+Expected harvest date; orders close on this date
+totalKg
+Number
+Total kg offered
+availableKg
+Number
+Starts equal to totalKg; goes down after each validated payment
+pricePerKg
+Number
+Price in BDT
+minOrderKg
+Number
+Smallest order allowed, e.g. 5
+deliveryCharge
+Number
+Flat delivery charge per order in BDT
+status
+String
+'open' | 'dispatched' | 'delivered' | 'cancelled' (default 'open')
+operatorName, operatorEmail, farmName
+String
+Copied from the logged-in operator
+createdAt
+Date
+Creation time
+
+
+4. orders
+Field
+Type
+Description
+_id
+ObjectId
+Auto generated
+batchId
+ObjectId
+Reference to batches
+batchTitle, cropName, image, harvestDate
+Mixed
+Copied from the batch
+operatorEmail, farmName
+String
+Copied from the batch
+buyerName, buyerEmail
+String
+From the logged-in user
+buyerPhone, deliveryAddress, deliveryDistrict
+String
+From the order form
+quantityKg
+Number
+Kg ordered
+pricePerKg, deliveryCharge
+Number
+Copied from the batch at order time
+totalAmount
+Number
+quantityKg × pricePerKg + deliveryCharge, calculated on the server
+status
+String
+'pending' | 'confirmed' | 'dispatched' | 'delivered' | 'failed' | 'cancelled' (default 'pending')
+paymentStatus
+String
+'unpaid' | 'paid' | 'refund_pending' (default 'unpaid')
+tranId
+String
+Unique transaction ID sent to SSLCommerz
+createdAt
+Date
+Order time
+
+
+5. payments
+Field
+Type
+Description
+_id
+ObjectId
+Auto generated
+orderId, batchId
+ObjectId
+The paid order and its batch
+tranId
+String
+Same as the order's tranId
+valId
+String
+SSLCommerz validation ID (valid payments only)
+amount
+Number
+Amount in BDT
+currency
+String
+'BDT'
+status
+String
+'VALID' | 'FAILED' | 'CANCELLED'
+cardType
+String
+Payment method returned by SSLCommerz (e.g. bKash, VISA)
+buyerEmail, operatorEmail, cropName
+String
+Copied for history and analytics
+createdAt
+Date
+Transaction time
+
+
+How the 5 Collections Connect
+crops → batches: one crop has many batches (batches.cropId).
+users (operator) → batches: one operator has many batches (batches.operatorEmail).
+batches → orders: one batch has many orders (orders.batchId).
+users (buyer) → orders: one buyer has many orders (orders.buyerEmail).
+orders → payments: one order has one or more transaction records (a failed try, then a valid one), linked by payments.orderId and tranId.
+Logical Workflow (Step by Step)
+Register: a user registers as 'user' or 'operator'. An operator is saved with isVerified: false.
+Master data: the Admin creates crops in crops.
+Verification: the Admin verifies an operator (isVerified: true). Only verified operators can create batches.
+Batch: the operator creates a batch from an active crop. It is saved with status: 'open' and availableKg = totalKg.
+Pre-order: a buyer orders N kg from an open batch. The server checks the rules below, calculates totalAmount, saves the order as 'pending'/'unpaid' with a unique tranId, and starts the SSLCommerz payment.
+Payment: on success, the server validates the payment with SSLCommerz. If valid, the order becomes 'confirmed'/'paid', a VALID record is saved in payments, and the batch's availableKg goes down by quantityKg. On fail or cancel, the order becomes 'failed' and a FAILED/CANCELLED record is saved.
+Fulfilment: the operator moves the batch to 'dispatched' and then 'delivered'; every confirmed order of that batch gets the same status. If the operator cancels an open batch, all its confirmed orders become 'cancelled' with paymentStatus: 'refund_pending'.
+Batch Status Rules
+Batch status now
+Can change to
+Who
+What happens to the batch's orders
+open
+dispatched
+Operator (owner)
+Confirmed orders → dispatched
+open
+cancelled
+Operator (owner)
+Confirmed orders → cancelled, paymentStatus → refund_pending
+dispatched
+delivered
+Operator (owner)
+Dispatched orders → delivered
+
+
+delivered and cancelled are final. Any other change is not allowed.
+Important Business Rules
+Only an operator with isVerified: true can create a batch, and only from a crop with isActive: true.
+A buyer can order only from a batch that is 'open' and whose harvestDate has not passed.
+quantityKg must be a whole number, at least minOrderKg, and not more than availableKg.
+totalAmount is always calculated on the server, never taken from the client.
+availableKg goes down only after a validated payment. When it reaches 0, the batch shows Sold Out and cannot be ordered.
+An operator can edit a batch only while it is 'open', and totalKg cannot be set lower than the kg already sold. A batch can be deleted only if it has no confirmed orders.
+A crop that is used by any batch cannot be deleted; the Admin can only make it inactive.
+A buyer sees only their own orders. An operator sees only their own batches and the orders of those batches.
+
+Main Part (50 Marks)
+
+
+The main part covers everything from Layout & Page Structure to the UI Design Requirements below.
+Layout & Page Structure
+1. Requirement for Navbar
+Logo & Brand Name: KrishiHaat logo (e.g. a leaf or basket icon). Keep the same style and size on every page.
+Public Navigation Items: Home (/), Harvest Batches (/batches), AI Assistant (if your AI feature has a page), About (/about).
+Logged-out Users: show Login and Register buttons.
+Logged-in Users: show the profile image. Clicking it opens a dropdown with the user's name, a role badge (User / Operator / Admin), a Dashboard link (goes to the correct dashboard for the role) and Logout.
+Make the navbar sticky, highlight the active route, and collapse it into a hamburger menu on mobile.
+2. Requirement for Footer
+Logo with a short tagline, quick links, crop categories, contact info (email, phone, address), copyright year and social links. Use the new X logo instead of the old Twitter bird.
+3. Main Layout & All Pages
+Public pages use the main layout (Navbar + page + Footer). Dashboard pages use a separate Dashboard Layout (sidebar + top bar).
+Page
+Route
+Access
+Home
+/
+Public
+Harvest Batches
+/batches
+Public
+Batch Details
+/batches/[id]
+Public (ordering needs a User login)
+About / How it works
+/about
+Public
+Login / Register
+/login, /register
+Public (logged-in users go to their dashboard)
+Payment Success / Fail / Cancel
+/payment/success, /payment/fail, /payment/cancel
+User
+User Dashboard
+/dashboard/user, /dashboard/user/orders, /dashboard/user/payments
+User
+Operator Dashboard
+/dashboard/operator, /dashboard/operator/add-batch, /dashboard/operator/my-batches, /dashboard/operator/my-batches/[id]
+Operator
+Admin Dashboard
+/dashboard/admin, /dashboard/admin/crops, /dashboard/admin/users, /dashboard/admin/batches, /dashboard/admin/transactions
+Admin
+Profile
+/dashboard/profile
+All logged-in users
+Not Found
+any unknown route
+Public
+
+
+Protect every dashboard route. A logged-out user goes to /login. A user who opens another role's route (e.g. an operator opening /dashboard/admin) goes to their own dashboard or sees a "Forbidden" page.
+Authentication System
+BetterAuth Setup
+Set up BetterAuth with the MongoDB adapter. Add role, phone, district, address, farmName and isVerified as additional fields. role defaults to 'user', and isVerified defaults to false.
+Register Page (/register)
+Fields: Full Name, Email, Password, Phone, District (dropdown of the 64 districts), and Account Type: User (Buyer) or Operator (Farmer group).
+If Operator is chosen, also show Farm / Group Name (required).
+Admin cannot be chosen. Check on the server too: if anything other than 'user' or 'operator' is sent, save 'user'.
+Password validation (show errors under the field): at least 6 characters, at least one uppercase letter and at least one lowercase letter.
+Show a success toast and send the user to their dashboard. Show an error toast on failure (e.g. email already exists).
+Login Page (/login)
+Email and password login with validation and an error toast for wrong credentials.
+Google login with BetterAuth. A Google user gets the 'user' role by default.
+After login, send the user to the page they were trying to open; otherwise, to their own dashboard.
+Operator Verification
+A new operator can log in and see their dashboard, but the dashboard shows a clear banner: "Your account is waiting for admin verification. You can create batches after you are verified." The Add Batch page is blocked until isVerified is true.
+Home Page Requirements
+Hero / Banner Section: A headline about buying the harvest straight from the farm (e.g. "Pre-order This Season's Harvest, Straight From the Farmer"), a short subtitle, and two buttons: Browse Harvests (/batches) and Sell Your Harvest (/register).
+Animation: Use Motion (framer-motion) as taught in Module 57, at least on the banner and on the batch cards (entrance, scroll-reveal or hover).
+Dynamic Section: Open Harvest Batches: Show the 6 latest batches with status: 'open' and availableKg > 0. Each card is equal in height and width and shows: image, title, crop name, district, harvest date, price per kg, available kg, farm name and a View Details button.
+Extra Section 1: How KrishiHaat Works: 4 steps: Choose a Harvest → Pre-order in kg → Pay Securely → Get It Delivered After Harvest.
+Extra Section 2: Your own design, related to the theme. For example: a Crops in Season section with crop cards, Top Districts, Why Buy From Farmers with trust points, or Buyer Testimonials.
+Extra sections can use static data, but they must match the KrishiHaat theme and look professional.
+
+
+Harvest Batches, Batch Details & Pre-Order
+Harvest Batches Page (/batches)
+Show all batches with status: 'open' in a responsive grid (3 cards per row on desktop, 2 on tablet, 1 on mobile), using the same card as the Home page.
+A batch with availableKg of 0 shows a Sold Out badge and its order button is disabled.
+Show a friendly empty state when nothing matches.
+Search, filter, sort and pagination on this page are part of the Challenge Part.
+Batch Details Page (/batches/[id])
+Show the large image, title, crop name and category, description, district, harvest date, price per kg, minimum order, delivery charge, available kg out of total kg (a progress bar is a nice touch), and an operator summary (farm name, operator name, district).
+If the batch does not exist, show the Not Found page.
+Pre-Order Flow (Users Only)
+Show a Pre-order Now button.
+Logged-out user: send them to /login, and back to this page after login.
+Operator or Admin: the button is hidden or disabled with a note: "Only buyers can place orders."
+Sold out, not open, or harvest date passed: the button is disabled with the reason.
+Order form: Name and Email (read-only), Phone, Delivery District, Delivery Address, and Quantity (kg). While the buyer types the quantity, show a live price summary: kg × price per kg + delivery charge = total.
+Validate the quantity on the client and again on the server: a whole number, at least minOrderKg, and not more than availableKg.
+On submit, the server recalculates the total, creates the order as 'pending' / 'unpaid' with a unique tranId, and starts the SSLCommerz payment (see Payment).
+Dashboard Layout
+Build one responsive Dashboard Layout with a collapsible sidebar, a top bar with the user's photo, name and role, and a link back to Home. The sidebar menu changes based on the logged-in role. Overview numbers for the Operator and Admin must come from MongoDB aggregation pipelines ($match, $group, $sum), as taught in Module 60.
+1. User Dashboard (Role: user)
+Route: /dashboard/user (Overview)
+Stats cards: Total Orders, Active Orders (confirmed + dispatched), Total Kg Purchased, Total Spent (BDT).
+Route: /dashboard/user/orders (My Orders)
+Table (or cards on mobile) of the logged-in user's orders: image, batch title, farm name, kg, total amount, harvest date, order status badge and payment badge (Unpaid / Paid / Refund Pending). Each status has its own color.
+Add a status filter (All / Confirmed / Dispatched / Delivered / Cancelled / Failed).
+Route: /dashboard/user/payments (Payment History)
+Table of the user's records from payments: batch / crop, amount, transaction ID, method, status (VALID / FAILED / CANCELLED) and date.
+2. Operator Dashboard (Role: operator)
+Route: /dashboard/operator (Overview)
+If the operator is not verified, show the verification banner here.
+Stats cards built with aggregation: Total Batches, Open Batches, Total Kg Sold, Total Revenue (BDT) (sum of valid payments for this operator's batches).
+Route: /dashboard/operator/add-batch (Add a Batch)
+Only for verified operators.
+Validated form: Crop (dropdown of active crops), Title, Description, Image, District, Harvest Date (a future date), Total Kg, Price per Kg, Minimum Order (kg) and Delivery Charge, all numbers positive.
+Operator name, email and farm name come from the session (read-only).
+Save with status: 'open' and availableKg = totalKg, then show a success toast.
+Route: /dashboard/operator/my-batches (My Batches)
+Table of the operator's batches: image, title, crop, harvest date, sold / total kg, price per kg, status badge.
+Edit (only while 'open'): a pre-filled form. totalKg cannot go below the kg already sold.
+Delete: only when the batch has no confirmed orders, with a confirmation modal.
+Status buttons that follow the Batch Status Rules: Mark Dispatched (open), Mark Delivered (dispatched) and Cancel Batch (open, with a confirmation modal that warns that paid orders become Refund Pending).
+View Orders opens the batch's order list.
+Route: /dashboard/operator/my-batches/[id] (Batch Orders)
+The buyer list for one batch, like the passenger list in the module: buyer name, phone, delivery district and address, kg, amount, order status and payment status.
+Show a summary at the top: total orders, total kg sold, kg left and revenue for this batch.
+3. Admin Dashboard (Role: admin)
+Route: /dashboard/admin (Overview Analytics)
+Stats cards built with aggregation: Total Users, Total Operators (with how many are waiting for verification), Total Batches, Total Revenue (BDT).
+1 chart from an aggregation, for example revenue by crop category or orders per month (Recharts or any chart library).
+Route: /dashboard/admin/crops (Manage Crops: full CRUD)
+Table of crops: image, name, category, season, status (Active / Inactive).
+Add and Edit a crop in a modal or page, Activate / Deactivate it, and Delete it (only if no batch uses it; otherwise show an error toast).
+Route: /dashboard/admin/users (Manage Users)
+Table of all users: photo, name, email, role, district, joined date and verification status for operators.
+Filter by role. Verify or Unverify an operator.
+Route: /dashboard/admin/batches (All Batches)
+Read-only table of every batch with operator, crop, harvest date, sold / total kg and status, with a status filter.
+Route: /dashboard/admin/transactions (Transactions)
+Table of all records in payments: transaction ID, buyer, operator, crop, amount, method, status and date, with a status filter. Show total valid revenue above the table.
+4. Shared Route: Profile (All Roles)
+Route: /dashboard/profile
+Show the profile and let the user update Name, Photo, Phone, District and Address (and Farm Name for operators). Email and role are read-only.
+After saving, the new name and photo appear in the navbar and the dashboard top bar without logging out.
+SSLCommerz Payment Integration
+KrishiHaat uses SSLCommerz in sandbox mode (Module 59). Buyers pay the full order amount in BDT when they place a pre-order.
+Payment flow:
+The buyer submits the order form. The client calls a protected API, e.g. POST /api/orders (or POST /api/payment/init).
+The server checks the order rules, calculates totalAmount, saves the order as 'pending' / 'unpaid' with a unique tranId, and calls the SSLCommerz init API with total_amount, currency: 'BDT', tran_id, the buyer's details, and success_url, fail_url and cancel_url on your server.
+The server returns SSLCommerz's GatewayPageURL, and the client redirects the buyer to it.
+Success: SSLCommerz posts to your server's success route. The server validates the payment with the SSLCommerz Validation API using val_id, and checks that the amount and tran_id match the order. Only if the payment is VALID:
+the order becomes 'confirmed' / 'paid',
+a VALID record is saved in payments with Mongoose,
+the batch's availableKg goes down by the order's quantityKg,
+and the server redirects to the client's /payment/success page.
+Fail / Cancel: the server marks the order 'failed', saves a FAILED or CANCELLED record in payments, and redirects to /payment/fail or /payment/cancel.
+Client pages:
+/payment/success: order details (batch, kg, amount, transaction ID) and a button to My Orders.
+/payment/fail and /payment/cancel: a clear message that nothing was charged and a button back to the batch.
+Test with the SSLCommerz sandbox test cards or mobile banking test numbers. Never trust the amount sent by the client.
+
+
+🎯 AI Integration (Must)
+You can build any AI feature you like (AI-generated comments, a chatbot, image generation, or anything else), as long as it is useful inside KrishiHaat. Use the Google Gemini API as taught in Module 61.
+Every AI feature must meet these points:
+Server side: the Gemini API key is used only on the Express server (in .env). The client calls your own API (e.g. POST /api/ai/...), never Gemini directly. Keep the code in its own module (modules/ai).
+Instructions: give the model a clear system instruction so it acts for KrishiHaat (e.g. a friendly farm-produce assistant) and stays on topic.
+Real data: where it makes sense, send relevant data from your database (e.g. the open batches or the crop list) with the prompt, so the answer is about this platform and not generic.
+UI: a clean interface with a loading state while the AI is thinking and a friendly error message if the request fails or the free-tier limit is reached.
+Placement: the feature must be reachable from the navbar or the right dashboard, and the README must say what the AI feature does.
+Ideas (pick one, or do your own):
+Idea
+Who uses it
+What it does
+Harvest Assistant chatbot
+Buyer
+Answers questions like "I need 10 kg of good mango in Dhaka this month" and recommends open batches from your database
+AI batch description writer
+Operator
+Writes an attractive batch description from a few keywords (crop, district, quality) on the Add Batch page
+Storage & recipe tips
+Buyer
+On the batch details page, gives storage tips and simple recipes for that crop
+AI price suggestion
+Operator
+Suggests a fair price per kg from the crop, season and current open batches
+
+
+Additional Requirements
+Loading Page: a custom loading state or skeleton (loading.tsx or a spinner) while data loads on public pages and dashboard routes.
+Error Page: a custom 404 Not Found page (not-found.tsx) with a farm-themed illustration and a Back to Home button.
+Toast Notifications: use toasts (sonner / react-hot-toast) for register, login, logout, every create/update/delete, status changes, payments and errors. Do not use browser alerts.
+Empty States and Confirmations: friendly empty states when there is no data, and a confirmation modal before deleting or cancelling anything.
+Seed Data: your live site must look complete: at least 8 crops, 2 verified operators, 10+ batches (some sold out, some dispatched or delivered) and a few paid orders.
+UI Design Requirements
+Unique Design: First, decide what kind of website you want to make. Then, search online or check out websites like ThemeForest to get ideas for the design. But remember, your website idea shouldn't be similar to any projects you've done before or to any examples in our modules or conceptual sessions. You can also look for free resources on blogs to help with your website.
+Keep the main heading style (font, size, color) consistent across all sections.
+Keep paragraph spacing balanced and text easily readable.
+Maintain uniform image sizes and spacing.
+Use the same button style as on the home page.
+Ensure good spacing and proper alignment.
+Navbar: keep the heading/logo the same style and size as on the home page.
+Use a grid layout with equal image sizes.
+Keep all cards equal height and width (especially in the batches section).
+Use the new X logo instead of the old Twitter bird to match the latest rebrand.
+Responsiveness: make it responsive for all devices, including mobile, tablet, and desktop views.
+Dashboard UI Requirements
+Responsive design for mobile and tablet screens
+Consistent color theme
+Full-width dashboard
+Stats cards and one chart for quick data visualization (Admin overview)
+User profile section
+Status badges with consistent colors across all dashboards
+Resources
+https://uiverse.io/
+https://devmeetsdevs.com/
+https://bootcamp.uxdesign.cc/free-images-and-resources-collection-for-website-c77f2fc46ce5
+https://themeforest.net/
+https://codecanyon.net/
+
+Challenge Part (10 Marks)
+
+
+Complete all 4 challenges. Each one has its requirements and an implementation process.
+Challenge 1: Server-Side Search, Filter & Sort on Harvest Batches
+Requirement: On /batches, add a search bar (by batch title or crop name), filters (crop category and district), and a sort dropdown (Price: Low to High, Price: High to Low, Harvest Date: Soonest). Everything runs on the server with MongoDB, not with .filter() on the client. The filters stay in the URL, so a reload keeps the same results.
+Implementation Process:
+Keep the values in the URL search params (useSearchParams + router.push).
+Call the API with them: GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc
+Build the query in the batch service. 
+
+Challenge 2: Token Verification & Role-Based Middlewares
+Requirement: As in Module 62, get the token on the client after login and send it with every protected request. On the Express server, create verifyToken, verifyUser, verifyOperator and verifyAdmin middlewares. No or invalid token → 401 Unauthorized; wrong role → 403 Forbidden. Creating or changing a batch also needs a verified operator.
+Implementation Process:
+Client: get the JWT after login and send it as Authorization: Bearer <token>.
+verifyToken: verify the token and put the user's email on req.user.
+Role middlewares: find the user by req.user.email and check role (and isVerified for batch create/update). Return 403 if it doesn't match.
+Always filter data by req.user.email from the token, never by an email sent in the URL or body.
+API
+Middlewares
+POST /api/orders, GET /api/orders/my, GET /api/payments/my, POST /api/ai/... (buyer features)
+verifyToken, verifyUser
+POST /api/batches, PATCH /api/batches/:id, DELETE /api/batches/:id, PATCH /api/batches/:id/status, GET /api/batches/:id/orders, GET /api/operator/stats
+verifyToken, verifyOperator
+POST/PATCH/DELETE /api/crops, GET /api/admin/users, PATCH /api/admin/users/:id/verify, GET /api/admin/batches, GET /api/admin/payments, GET /api/admin/stats
+verifyToken, verifyAdmin
+GET /api/batches, GET /api/batches/:id, GET /api/crops
+Public
+
+
+Challenge 3: Server-Side Pagination on Harvest Batches
+Requirement: /batches shows 9 batches per page with Previous / Next buttons and page numbers. The backend reads page and limit from the query and returns the page plus the total count. Pagination must stay correct when the search, filter or sort changes (go back to page 1).
+Implementation Process:
+const page = Math.max(1, Number(req.query.page) || 1);
+const limit = Number(req.query.limit) || 9;
+const [batches, total] = await Promise.all([
+  Batch.find(query).sort(sortBy).skip((page - 1) * limit).limit(limit),
+  Batch.countDocuments(query),
+]);
+res.send({ batches, total, page, totalPages: Math.ceil(total / limit) });
+
+
+Challenge 4: No Overselling of a Batch
+Requirement: Two buyers can pay for the last kg at the same moment. The batch's availableKg must never go below 0. If there is not enough kg left when a payment is validated, the order must not be confirmed as normal: mark it 'cancelled' with paymentStatus: 'refund_pending' and show the buyer a clear message.
+Implementation Process:
+In the success route, after the payment is validated, reduce the kg with one atomic, conditional update:
+const updated = await Batch.findOneAndUpdate(
+  { _id: order.batchId, status: 'open', availableKg: { $gte: order.quantityKg } },
+  { $inc: { availableKg: -order.quantityKg } },
+  { new: true }
+);
+
+
+If updated is null, the kg is gone: set the order to 'cancelled' / 'refund_pending' (keep the VALID payment record for the refund) and redirect to the success page with a "sold out, refund pending" message.
+Never read availableKg, subtract in JavaScript and save it back; that is how overselling happens.
+
+Optional Requirements & Submission
+
+
+Optional Requirements (Complete 2 to 5 to Differentiate Your Project)
+These carry no marks, but they make your project stand out to recruiters.
+Rating & Review: after an order is delivered, the buyer can rate the batch (1–5 stars) and write a short review. Show the farm's average rating on its batch cards.
+Second AI feature: add another Gemini feature from the ideas table, or AI image generation for a batch banner.
+Invoice PDF: the buyer can download a PDF invoice for a paid order.
+Bangla / English toggle: switch the main public pages between Bangla and English.
+Dark / Light mode for the public site and the dashboard.
+Tech Stack
+Area
+Technology
+Frontend
+Next.js (App Router), Hero UI / Daisy UI / shadcn/ui, TypeScript / JavaScript, Motion (framer-motion)
+Authentication & Authorization
+BetterAuth, MongoDB Adapter, JWT with Role-Based Authentication
+Backend
+Node.js, Express.js (modular pattern), MongoDB with Mongoose, TypeScript (if you have enough knowledge) / JavaScript
+Payment
+SSLCommerz (sandbox)
+AI
+Google Gemini API
+
+
+What to Submit
+Admin Email:
+Admin Password:
+Operator Email & Password (verified, for quick testing):
+User Email & Password (for quick testing):
+Live Site Link:
+GitHub Repository (Server):
+GitHub Repository (Client):
+Make sure the test accounts work on the live site and that the seed data covers every flow (open, sold out, dispatched and delivered batches, and paid orders), so the examiner can check everything quickly.
+
+
+
+---
+
+## Progress Tracker
+
+> **Last updated:** 2026-12-20  
+> **Status legend:** `[x]` Done · `[~]` Partial / differs from spec · `[ ]` Pending  
+> **Current repo layout:** Express 5 backend in `src/` (`package.json`) and Next.js 16 frontend in `web/` (`web/package.json`). Original requirements above are untouched.
+
+### 1. Project Setup, Architecture & Deployment
+- [x] Modular backend on **Mongoose** with feature modules `crop`, `batch`, `order`, `payment`, `user`, `ai` — each with route, controller, service and model files where applicable (`src/modules/*`).
+- [x] Environment variables: server `.env` includes `JWT_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`; frontend uses only `web/.env.local` (old `web/.env` removed).
+- [x] CORS allowed-origins list (`src/app.js`) and BetterAuth `trustedOrigins` (`web/src/lib/auth.ts`).
+- [x] `README.md` added: project name, purpose, local URLs, demo credentials, key features, AI description, env vars, API overview and npm packages. Live URL still needs to be filled in after deployment.
+- [ ] Git repository initialized with 20+ client commits and 12+ server commits (no git repo detected yet).
+- [ ] Production deployment verified (live URL, reload on private routes, deployed SSLCommerz callback URLs, trusted origins).
+- [x] Seed data (`npm run seed`): 6 users (admin, 2 verified operators, 1 unverified operator, 2 buyers), 11 crops (1 inactive), 15 batches across open/sold-out/dispatched/delivered/cancelled, 14 orders, 13 payments (VALID/FAILED/CANCELLED). Runs against MongoDB Atlas.
+
+### 2. Database Architecture (5 Collections — Mongoose models)
+- [x] **users** (BetterAuth `user` collection; seed stores ObjectId `_id`/`account.userId` so BetterAuth login works): roles `user | operator | admin` (legacy `buyer/farmer` normalized), `phone`, `district`, `address`, `farmName`, `isVerified`.
+- [x] **crops**: admin master data with unique `name`, `category` (`Fruit | Vegetable | Rice & Grain | Fish | Honey & Dairy | Spice`), `image`, `season`, `description`, `isActive`; delete blocked when any batch uses the crop.
+- [x] **batches**: spec fields (`cropId`, `cropName`, `category`, `title`, `description`, `image`, `district`, `harvestDate`, `totalKg`, `availableKg`, `pricePerKg`, `minOrderKg`, `deliveryCharge`, `status: open | dispatched | delivered | cancelled`, `operatorName`, `operatorEmail`, `farmName`); status transitions cascade to orders.
+- [x] **orders**: `batchId`, copied batch fields, buyer fields, `deliveryDistrict`, `quantityKg`, `pricePerKg`, `deliveryCharge`, server-computed `totalAmount`, `status` (`pending | confirmed | dispatched | delivered | failed | cancelled`), `paymentStatus` (`unpaid | paid | refund_pending`), unique `tranId`.
+- [x] **payments**: `orderId`, `batchId`, `tranId`, `valId`, `amount`, `currency: BDT`, `status: VALID | FAILED | CANCELLED`, `cardType`, `buyerEmail`, `operatorEmail`, `cropName`, `cropCategory`; records created on payment callbacks only.
+
+### 3. Authentication & Authorization
+- [x] BetterAuth MongoDB adapter, `trustedOrigins`, password policy hook, role-lock on update, additional fields (`role`, `phone`, `district`, `address`, `farmName`, `isVerified`); sign-up coerces `user`/`operator` (legacy `buyer→user`, `farmer→operator`), admin only for `ADMIN_EMAIL`.
+- [x] `/login` and `/register` routes redirect to existing `/sign-in` and `/sign-up` preserving `?next=` (sign-in/sign-up pages left untouched per instruction; they still use legacy role values which are mapped server-side and lack Google login/district dropdown/farm-name field).
+- [x] Challenge 2 JWT auth: `GET/POST /api/auth/token` exchanges BetterAuth cookie for JWT; client `api()` caches the token, sends `Authorization: Bearer <token>`, retries once on 401, and clears token on logout/user change. Middlewares: `verifyToken`, `verifyRole`, `verifyUser`, `verifyOperator`, `verifyVerifiedOperator`, `verifyAdmin`; data scoped by `req.user.email`.
+- [x] Operator verification gate: unverified operator banner on overview, Add Batch screen locked, backend `verifyVerifiedOperator` rejects batch mutations with `403`.
+- [x] Smoke-tested with real BetterAuth sessions: sign-in → `/api/auth/token` → JWT works for admin, verified operator, unverified operator and user; wrong-role calls return `403`, missing token returns `401`.
+
+### 4. Layout, Public Pages & Navigation
+- [x] `SiteShell` (`web/src/components/site/site-shell.tsx`): sticky navbar with Home, Harvest Batches, AI Assistant, About + active-route highlight, Login/Register buttons, logged-in profile avatar dropdown (name, role badge, Dashboard, Profile, Logout), mobile hamburger; footer with logo/tagline, quick links, crop categories, contact info, copyright, X logo + social icons (inline SVG brand icons).
+- [x] Home page (`/`): framer-motion hero, 6 latest open batches with `availableKg > 0`, 4-step How KrishiHaat Works, Crops in Season, Why Buy From Farmers + testimonials, CTA.
+- [x] Public `/batches`: server-side search (batch title / crop name), category & district filters, sort (price asc/desc, harvest soonest), URL-synced params (`useSearchParams` + `router.push`), 9 per page with Prev/Next + page numbers, 3/2/1 grid, Sold Out badges, empty/error/loading states.
+- [x] `/batches/[id]`: large image, facts, availability progress bar, operator summary, guards (logged-out → `/login?next=`, non-buyer note, sold out/closed status, harvest passed), pre-order form with live price summary, validation, SSLCommerz redirect, retry note; invalid/missing batch renders `notFound()`.
+- [x] `/about` page and `/ai` page (buyer chat UI, suggestions, loading, friendly errors; login/role prompts).
+- [x] Custom farm-themed `not-found.tsx`, `loading.tsx` states and Sonner `<Toaster />` in root layout.
+- [x] `BatchCard` uses framer-motion and equal-height layout; `CropImage` uses category metadata.
+
+### 5. Dashboards & Business Rules
+- [x] `DashboardShell`: role menus (`user`, `operator`, `admin`), collapsible desktop sidebar + mobile drawer, top bar with photo/name/role & Back to Home link, session refresh context, logged-out redirect with `?next=`, wrong-role Forbidden screen + redirect to own dashboard.
+- [x] `/dashboard` redirects to role dashboard; old `/dashboard/marketplace|inventory|orders|payments` pages removed.
+- [x] **User dashboard**: `/dashboard/user` (aggregation stats: Total Orders, Active Orders, Total Kg Purchased, Total Spent + recent orders + quick links), `/dashboard/user/orders` (status filter, desktop table + mobile cards, status/payment badges, Pay Now retry), `/dashboard/user/payments` (summary + payment history with method/status/date).
+- [x] **Operator dashboard**: `/dashboard/operator` (verification banner, aggregation stats Total Batches, Open Batches, Total Kg Sold, Total Revenue, recent batches), `/dashboard/operator/add-batch` (verified-only, active-crop dropdown, validated fields, AI description writer, readonly operator details), `/dashboard/operator/my-batches` (table/cards, edit modal with sold-kg guard, delete confirm modal, Mark Dispatched/Delivered, Cancel with warning modal), `/dashboard/operator/my-batches/[id]` (summary cards + buyer list table/cards).
+- [x] **Admin dashboard**: `/dashboard/admin` (aggregation stats + Recharts Revenue by Crop Category chart + revenue breakdown + pending operators callout), `/dashboard/admin/crops` (CRUD modal, activate/deactivate, delete with confirm + used-by-batch error toast), `/dashboard/admin/users` (role filters, verify/unverify operator with confirm), `/dashboard/admin/batches` (read-only, status filter), `/dashboard/admin/transactions` (total valid revenue cards, status filter, payments table/cards).
+- [x] `/dashboard/profile`: edit name, photo URL, phone, 64-district dropdown, address and farm name (operators); email/role read-only; refreshes session so navbar/top bar update without logout; toasts on save/error.
+- [x] Toasts via `sonner`, custom `Modal`/`ConfirmModal` components replacing `window.confirm` in rewritten pages.
+
+### 6. SSLCommerz Payment Integration
+- [x] `POST /api/orders` creates pending/unpaid order (server total, unique tranId) and initiates SSLCommerz; `POST /api/payments/initiate` retries an unpaid/failed order.
+- [x] Callbacks `/api/payments/success|fail|cancel|ipn`: validates with `sslcz.validate({ val_id })`, checks amount and `tran_id`, redirects to `${FRONTEND_URL}/payment/success|fail|cancel?tranId=...`.
+- [x] Challenge 4: atomic `Batch.findOneAndUpdate({_id, status:'open', availableKg:{$gte: quantityKg}}, {$inc:{availableKg:-quantityKg}})` on validated payment; if null → order `cancelled` / `refund_pending`, VALID payment record kept, redirect adds `soldout=1`.
+- [x] Frontend `/payment/success`, `/payment/fail`, `/payment/cancel` pages: order lookup by tranId, sold-out/refund-pending message, fail/cancel "nothing charged" + Retry Payment, links to My Orders/batch.
+- [x] Smoke-tested: order creation + SSLCommerz init returned a sandbox `GatewayPageURL`; fail callback redirected to `/payment/fail?tranId=...`, marked order `failed` and stored a `FAILED` payment record; invalid `val_id` success callback redirected to `/payment/fail`.
+- [ ] Full browser checkout on the SSLCommerz sandbox page with a test card/bKash number not yet exercised end-to-end.
+
+### 7. AI Integration (Google Gemini)
+- [x] `src/modules/ai` (route/controller/service) with Gemini REST calls; API key read only on Express server; model `GEMINI_MODEL` (default `gemini-2.0-flash`).
+- [x] `POST /api/ai/chat` (`verifyUser`): Harvest Assistant system instruction + live open batches and active crops from MongoDB, short chat history, 429 free-tier and timeout/empty friendly errors.
+- [x] `POST /api/ai/batch-description` (`verifyOperator`): AI batch description writer wired to Add Batch page.
+- [x] `/ai` UI with loading/typing state, friendly error banner + toast, suggested prompts; reachable from navbar and dashboards.
+- [~] Blocked on missing `GEMINI_API_KEY` in server `.env` (empty → returns friendly `503`). Verified the 503 response and operator 403; add a real Google AI Studio key to test live answers.
+
+### 8. Challenge Part (10 Marks)
+- [x] **Challenge 1:** `GET /api/batches` server-side `search` (title/crop name), `category`, `district`, `sort` (`price-asc`, `price-desc`, `harvest`, `latest`), URL-synced on `/batches` and reset to page 1 on filter change. Smoke-tested category/district/search/sort combinations.
+- [x] **Challenge 2:** JWT Bearer tokens with `verifyToken`, `verifyRole`, `verifyUser`, `verifyOperator`, `verifyVerifiedOperator`, `verifyAdmin`; `req.user.email` scoping; client token exchange/cache/refresh.
+- [x] **Challenge 3:** Server-side pagination default `limit=9`, response `{ batches, total, page, limit, totalPages }`; Prev/Next + page buttons on `/batches`.
+- [x] **Challenge 4:** Atomic conditional stock decrement in payment success handler; oversell → `cancelled` / `refund_pending` + VALID payment record.
+
+### 9. Optional Differentiators (1/5)
+- [ ] Rating & Review.
+- [x] Second AI feature (AI batch description writer for operators).
+- [ ] Invoice PDF.
+- [ ] Bangla / English toggle.
+- [ ] Dark / Light mode toggle.
+
+### 10. Verification Status (today)
+- [x] `npm run seed` succeeds against MongoDB Atlas (seed updated to ObjectId user/account ids so BetterAuth login works).
+- [x] `npm run typecheck` and `npm run build` pass in `web/` (all routes compile, including admin pages, profile, operator batch orders and dynamic `/batches/[id]`).
+- [x] Backend smoke tests via HTTP (server on `:5000`, Next on `:3000`): health check; batch search/filter/sort/pagination; auth token exchange for all roles; admin stats/users/batches/payments; operator stats/my batches/batch orders; unverified operator blocked; user orders/stats/payments; AI 503 + role checks; crop CRUD + used-crop delete block; operator verify toggle; batch create/edit/status/delete; order create → SSLCommerz init → fail callback → payment record.
+- [x] All public and dashboard page routes return `200` and unknown routes return `404`.
+- [ ] Manual browser walkthrough with clicks/visual QA not performed (no browser automation available in this session).
+- [ ] Git commits, production deployment and real Gemini/SSLCommerz live checkout still pending.

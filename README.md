@@ -1,0 +1,221 @@
+# KrishiHaat — Farm-to-Home Harvest Pre-Order Platform
+
+KrishiHaat is a full-stack, role-based harvest pre-order platform where verified farmer groups (Operators) sell an upcoming harvest directly to city buyers before it is picked. An Operator posts a **Harvest Batch** (e.g. *"Rajshahi Himsagar Mango, early harvest — 2,000 kg, harvest on 10 June, ৳120/kg"*), buyers pre-order the kilograms they want and pay online with **SSLCommerz (sandbox)**, and the Admin manages master crops, verifies operators and monitors platform analytics. A Gemini-powered **Harvest Assistant** helps buyers find suitable open batches and helps operators write batch descriptions.
+
+- **Purpose:** Remove the 3–4 middlemen between Bangladeshi farmers and city buyers. Farmers know demand before harvest and get paid early; buyers get traceable, fresh produce at a fair price.
+- **Live URL:** _Not deployed yet — add the production URL here after deploying `server/` (Express) and `web/` (Next.js)._
+- **Local URLs:** Frontend `http://localhost:3000` · Backend API `http://localhost:5000`
+
+## Demo Accounts (after `npm run seed`)
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@krishihaat.com` | `Admin@123` |
+| Operator (verified) | `operator1@krishihaat.com` | `Operator@123` |
+| Operator (verified) | `operator2@krishihaat.com` | `Operator@123` |
+| Operator (unverified — to test verification flow) | `operator3@krishihaat.com` | `Operator@123` |
+| User (buyer) | `user@krishihaat.com` | `User@123` |
+| User (buyer) | `buyer2@krishihaat.com` | `User@123` |
+
+Seed data covers 11 crops (1 inactive), 15 batches (open, sold out, dispatched, delivered, cancelled), 14 orders and 13 payment records (VALID / FAILED / CANCELLED) built with MongoDB aggregation-friendly fields.
+
+## Tech Stack
+
+| Area | Technology |
+| --- | --- |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, framer-motion, Recharts, sonner, lucide-react |
+| Backend | Node.js, Express 5, Mongoose 9, MongoDB Atlas, jsonwebtoken (JWT) |
+| Auth | BetterAuth (MongoDB adapter, email/password) on Next.js + JWT Bearer tokens (role-based) on Express |
+| Payment | SSLCommerz sandbox (`sslcommerz-lts`) |
+| AI | Google Gemini REST API (`GEMINI_API_KEY` on the server only) |
+
+### npm Packages Used
+
+**Server (`server/package.json`)**
+- `express` — REST API
+- `mongoose` — MongoDB ODM models & aggregation
+- `mongodb` — seed script raw inserts + BetterAuth compatibility
+- `cors` — explicit allowed-origins list
+- `dotenv` — `.env` loading
+- `jsonwebtoken` — signing & verifying JWT access tokens
+- `sslcommerz-lts` — SSLCommerz checkout init & validation
+- `better-auth` — `hashPassword` used by the seed script
+- Dev: `nodemon`
+
+**Client (`web/package.json`)**
+- `next`, `react`, `react-dom` — App Router frontend
+- `better-auth`, `@better-auth/mongo-adapter`, `mongodb` — auth API routes
+- `framer-motion` — hero and batch card animations
+- `recharts` — admin revenue-by-category chart
+- `sonner` — toast notifications
+- `lucide-react` — icons
+- Dev: `tailwindcss`, `@tailwindcss/postcss`, `typescript`, `@types/*`
+
+## Key Features
+
+### Public
+- **Home (`/`)**: animated hero with *Browse Harvests* and *Sell Your Harvest* buttons, 6 latest open harvest batches with stock > 0, 4-step *How KrishiHaat Works*, *Crops in Season*, trust points, testimonials.
+- **Harvest Batches (`/batches`)**: 3/2/1 responsive grid of open batches with Sold Out badges; server-side search (title / crop name), category filter, district filter, sort (Price low→high, high→low, Harvest soonest) and pagination (9 per page). All filters live in the URL and reset to page 1.
+- **Batch Details (`/batches/[id]`)**: large image, crop info, description, operator summary, availability progress bar, live pre-order price summary, quantity validation, SSLCommerz checkout redirect. Unknown ids render the custom 404 page.
+- **About (`/about`)** and **AI Assistant (`/ai`)** pages; complaint-free custom farm-themed `not-found.tsx`, `loading.tsx` states.
+- **Payment result pages**: `/payment/success` (order details, sold-out/refund-pending notice), `/payment/fail` and `/payment/cancel` ("nothing was charged" + retry).
+- Sticky responsive navbar with active-route highlight, profile dropdown (name, role badge, dashboard link, logout), footer with quick links, categories, contact info and X logo.
+
+### Authentication & Roles
+- BetterAuth email/password with password policy (≥6 chars, uppercase + lowercase) and additional fields `role`, `phone`, `district`, `address`, `farmName`, `isVerified`.
+- Roles: `user` (buyer), `operator` (farmer group), `admin`. `/login` and `/register` redirect routes preserve `?next=`.
+- **Challenge 2 — JWT RBAC:** `GET /api/auth/token` exchanges the BetterAuth session cookie for a signed JWT; the client sends `Authorization: Bearer <token>` on every protected request and refreshes once on `401`. Express middlewares: `verifyToken`, `verifyRole`, `verifyUser`, `verifyOperator`, `verifyVerifiedOperator`, `verifyAdmin`. No/invalid token → `401`, wrong role → `403`. All data is scoped by `req.user.email`.
+- Dashboard routes are guarded; logged-out users are sent to sign in with `?next=`, wrong-role access shows **Forbidden** and redirects to the user's own dashboard.
+
+### User (Buyer) Dashboard
+- `/dashboard/user`: aggregation stats — Total Orders, Active Orders, Total Kg Purchased, Total Spent — plus recent orders.
+- `/dashboard/user/orders`: status filter (All / Confirmed / Dispatched / Delivered / Cancelled / Failed), order + payment badges, Pay Now retry for unpaid orders.
+- `/dashboard/user/payments`: payment history with batch/crop, amount, transaction ID, method, status and date.
+
+### Operator Dashboard
+- `/dashboard/operator`: verification banner when `isVerified` is false; aggregation stats — Total Batches, Open Batches, Total Kg Sold, Total Revenue.
+- `/dashboard/operator/add-batch`: verified operators only; active-crop dropdown, validated fields, read-only operator info from session, **AI batch description writer**.
+- `/dashboard/operator/my-batches`: edit open batches (total kg can't drop below already-sold kg), delete only when no confirmed orders, status transitions Open → Dispatched → Delivered or Cancel (with confirmation modal warning that paid orders become Refund Pending).
+- `/dashboard/operator/my-batches/[id]`: buyer list for one batch with summary (total orders, kg sold, kg left, batch revenue).
+
+### Admin Dashboard
+- `/dashboard/admin`: aggregation stats — Total Users, Total Operators (pending count), Total Batches, Total Revenue — and a Recharts **Revenue by Crop Category** bar chart.
+- `/dashboard/admin/crops`: full crop CRUD with activate/deactivate; deleting a crop used by any batch is blocked (toast explains, use inactive instead).
+- `/dashboard/admin/users`: all users with role filter; verify/unverify operators.
+- `/dashboard/admin/batches`: read-only list of every batch with status filter.
+- `/dashboard/admin/transactions`: all payment records with status filter and total valid revenue.
+
+### Shared Profile
+- `/dashboard/profile`: update name, photo URL, phone, 64-district dropdown, address and (for operators) farm name. Name and photo refresh live in the navbar and dashboard top bar without logging out.
+
+### Payments (SSLCommerz Sandbox) & No-Overselling
+1. `POST /api/orders` validates the batch is `open`, harvest date hasn't passed, quantity is a whole number ≥ `minOrderKg` and ≤ `availableKg`; the server computes `totalAmount` and stores the order as `pending` / `unpaid` with a unique `tranId`.
+2. The server calls SSLCommerz init and returns `GatewayPageURL`; the client redirects the buyer.
+3. SSLCommerz posts to the server's `/api/payments/success`, `/fail` or `/cancel` URLs (`SERVER_URL` based). Success validates `val_id` with SSLCommerz, checks amount and `tran_id`, then:
+   - **Challenge 4:** atomically decrements stock with `Batch.findOneAndUpdate({ _id, status: "open", availableKg: { $gte: quantityKg } }, { $inc: { availableKg: -quantityKg } }, { new: true })`. If the result is `null`, the order becomes `cancelled` / `refund_pending` while the `VALID` payment record is kept for refund, and the buyer sees a sold-out/refund-pending message.
+   - Otherwise the order becomes `confirmed` / `paid`, and a `VALID` record is saved in `payments`; `availableKg` only decreases after a validated payment.
+4. Fail/cancel callbacks mark the order `failed` and store `FAILED` / `CANCELLED` payment records.
+
+### AI Integration (Google Gemini — server-side only)
+- `src/modules/ai` calls Gemini (`GEMINI_MODEL`, default `gemini-2.0-flash`) from Express using `GEMINI_API_KEY`; the key never reaches the browser.
+- **Harvest Assistant** (`POST /api/ai/chat`, buyer only): a friendly farm-produce system instruction plus live open batches and active crops from MongoDB, so answers recommend real KrishiHaat listings (e.g. *"I need 10 kg of good mango in Dhaka this month"*). UI at `/ai` (linked in the navbar) has suggestions, a typing/loading state and friendly error bubbles.
+- **AI Batch Description Writer** (`POST /api/ai/batch-description`, operator only): generates an attractive batch description from crop, district and quality keywords on the Add Batch page.
+- If `GEMINI_API_KEY` is empty or the free-tier limit is hit, endpoints return a friendly message (`503` when unconfigured, `429` on rate limit) shown as a toast/error banner.
+
+### Challenges Covered
+- **Challenge 1:** server-side search/filter/sort on `/batches` with URL-synced params → `GET /api/batches?search=&category=&district=&sort=&page=&limit=`.
+- **Challenge 2:** JWT verification and `verifyUser` / `verifyOperator` / `verifyAdmin` middlewares (plus `verifyVerifiedOperator`).
+- **Challenge 3:** server-side pagination, default `limit=9`, response `{ batches, total, page, limit, totalPages }`, Prev/Next + page number buttons.
+- **Challenge 4:** atomic conditional stock decrement on payment success; overflow orders become `cancelled` / `refund_pending` with a VALID payment kept.
+- **Optional differentiator:** second AI feature (batch description writer).
+
+## Database Collections (Mongoose)
+
+| Collection | Purpose |
+| --- | --- |
+| `user` (BetterAuth) | Accounts with `role`, `phone`, `district`, `address`, `farmName`, `isVerified` |
+| `crops` | Admin master crop list (unique name, category, image, season, description, `isActive`) |
+| `batches` | Upcoming harvest batches with `cropId`, capacity/stock in kg, `pricePerKg`, `minOrderKg`, `deliveryCharge`, `status` |
+| `orders` | Buyer pre-orders with copied batch/buyer snapshots, server-calculated `totalAmount`, `status`, `paymentStatus`, `tranId` |
+| `payments` | Transaction records (`VALID` / `FAILED` / `CANCELLED`) with `valId`, `cardType`, buyer/operator/crop snapshots |
+
+BetterAuth's `session`, `account` and `verification` collections are managed automatically.
+
+## Project Structure
+
+```
+server/
+  src/
+    app.js                 Express app, CORS allow-list, routes, error handler
+    server.js              Connects MongoDB then starts HTTP server
+    config/db.js           Mongoose connection + raw DB handle
+    middlewares/auth.middleware.js   verifyToken, verifyRole, verifyUser, verifyOperator, verifyVerifiedOperator, verifyAdmin
+    modules/
+      user/     user.model.js · user.service.js · user.controller.js · user.route.js  (token, admin, operator stats)
+      crop/     model · service · controller · route
+      batch/    model · service · controller · route
+      order/    model · service · controller · route
+      payment/  model · service · controller · route
+      ai/       service · controller · route (Gemini REST)
+    scripts/seed.js        Demo data seeder
+  web/
+    src/
+      app/                 Public pages, (auth), (dashboard)/dashboard/*, payment/*, api/auth/[...all]
+      components/          site-shell, batch-card, dashboard-shell, dashboard/ui, payment-result, modal, confirm-modal
+      lib/                 client.ts (API + JWT helper), auth.ts (BetterAuth), districts.ts, crop-image
+```
+
+## Environment Variables
+
+**`server/.env`**
+```env
+NODE_ENV=development
+PORT=5000
+FRONTEND_URL=http://localhost:3000
+SERVER_URL=http://localhost:5000
+ADMIN_EMAIL=admin@krishihaat.com
+CORS_ORIGINS=
+BETTER_AUTH_SECRET=<shared with web>
+BETTER_AUTH_URL=http://localhost:3000
+JWT_SECRET=<long random secret>
+GEMINI_API_KEY=<Google AI Studio key>
+GEMINI_MODEL=gemini-2.0-flash
+SSLCOMMERZ_STORE_ID=<sandbox store id>
+SSLCOMMERZ_STORE_PASSWORD=<sandbox store password>
+SSLCOMMERZ_IS_LIVE=false
+MONGODB_URI=<MongoDB Atlas connection string>
+DB_NAME=krishi-haat
+```
+
+**`web/.env.local`**
+```env
+BETTER_AUTH_SECRET=<same as server>
+BETTER_AUTH_URL=http://localhost:3000
+NEXT_PUBLIC_AUTH_URL=http://localhost:3000
+NEXT_PUBLIC_API_URL=http://localhost:5000
+FRONTEND_URL=http://localhost:3000
+ADMIN_EMAIL=admin@krishihaat.com
+TRUSTED_ORIGINS=
+MONGODB_URI=<MongoDB Atlas connection string>
+DB_NAME=krishi-haat
+```
+
+For production, set `FRONTEND_URL`, `SERVER_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_API_URL`, `CORS_ORIGINS`, `TRUSTED_ORIGINS` to the deployed domains so SSLCommerz callbacks point at the live server and BetterAuth trusts the live client origin.
+
+## Getting Started
+
+```bash
+# 1. Backend
+cd server
+npm install
+npm run seed      # creates demo accounts, crops, batches, orders, payments
+npm run dev       # http://localhost:5000
+
+# 2. Frontend (new terminal)
+cd web
+npm install
+npm run dev       # http://localhost:3000
+```
+
+Other scripts: `npm start` (server), `npm run build`, `npm run start`, `npm run typecheck` (web).
+
+### SSLCommerz Sandbox Testing
+Use SSLCommerz sandbox test credentials to complete a checkout on the gateway page (`sslcommerz-lts` with `SSLCOMMERZ_IS_LIVE=false`). Successful payments redirect to `/payment/success?tranId=...`; failures/cancellations redirect to `/payment/fail` or `/payment/cancel`.
+
+## API Overview
+
+| Method & Path | Access | Description |
+| --- | --- | --- |
+| `GET /api/auth/token` | BetterAuth cookie | Exchange session for JWT |
+| `GET /api/batches` | Public | Search, filter (category/district), sort, paginate open batches |
+| `GET /api/batches/:id` | Public | Batch details + operator summary |
+| `GET /api/batches/my`, `GET /api/batches/:id/orders` | Operator | Own batches / buyer list for a batch |
+| `POST/PATCH/DELETE /api/batches...`, `PATCH /api/batches/:id/status` | Verified operator | Manage own batches and status transitions |
+| `GET/POST/PATCH/DELETE /api/crops...` | Public read / Admin write | Master crop list |
+| `POST /api/orders`, `GET /api/orders/my`, `GET /api/orders/my/stats`, `GET /api/orders/tran/:tranId` | User | Create pre-order, list own orders/stats |
+| `POST /api/payments/initiate`, `GET /api/payments/my` | User | Retry checkout / own payment records |
+| `POST/GET /api/payments/success|fail|cancel|ipn` | SSLCommerz callback | Validate & confirm / record failed payments |
+| `GET /api/admin/stats`, `/users`, `/batches`, `/payments`, `PATCH /api/admin/users/:id/verify` | Admin | Aggregation analytics, user & operator management, monitoring |
+| `GET /api/operator/stats` | Operator | Aggregation overview stats |
+| `POST /api/ai/chat` | User | Harvest Assistant chatbot with live batch context |
+| `POST /api/ai/batch-description` | Operator | AI batch description writer |

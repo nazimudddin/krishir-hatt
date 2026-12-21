@@ -14,10 +14,21 @@ function getStoreConfig() {
   const storeId = process.env.SSLCOMMERZ_STORE_ID || process.env.STOR_ID;
   const storePass =
     process.env.SSLCOMMERZ_STORE_PASSWORD || process.env.STOR_PASS;
-  const isLive =
+  const requestedLive =
     String(
       process.env.SSLCOMMERZ_IS_LIVE ?? process.env.IS_LIVE ?? "false"
     ).toLowerCase() === "true";
+  // Safety guard: live mode only activates when BOTH SSLCOMMERZ_IS_LIVE=true
+  // and ALLOW_LIVE_PAYMENTS=true are set. Otherwise stay in sandbox/test mode
+  // so no real money can ever be charged by accident.
+  const liveAllowed =
+    String(process.env.ALLOW_LIVE_PAYMENTS || "").toLowerCase() === "true";
+  const isLive = requestedLive && liveAllowed;
+  if (requestedLive && !liveAllowed) {
+    console.warn(
+      "[payments] SSLCOMMERZ_IS_LIVE=true ignored because ALLOW_LIVE_PAYMENTS is not true. Staying in SSLCommerz sandbox mode."
+    );
+  }
 
   if (!storeId || !storePass) {
     throw createHttpError(503, NOT_CONFIGURED_MESSAGE);
@@ -57,14 +68,8 @@ function generateTranId() {
 }
 
 async function createPaymentRecord(order, status, extra = {}) {
-  if (!order) return null;
-  const existing = await Payment.findOne({
-    tranId: order.tranId,
-    status,
-  });
-  if (existing && status === "VALID") return existing;
-
-  return Payment.create({
+  if (!order) return { record: null, created: false };
+  const doc = {
     orderId: order._id,
     batchId: order.batchId,
     tranId: order.tranId,
@@ -79,7 +84,47 @@ async function createPaymentRecord(order, status, extra = {}) {
     cropCategory: order.cropCategory || "",
     gatewayResponse: extra.gatewayResponse || {},
     createdAt: new Date(),
-  });
+  };
+
+  try {
+    const record = await Payment.create(doc);
+    return { record, created: true };
+  } catch (error) {
+    // Unique index on { tranId, status }: the record already exists.
+    if (error?.code === 11000) {
+      const existing = await Payment.findOne({
+        tranId: order.tranId,
+        status,
+      });
+      return { record: existing, created: false };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Mark an unpaid order as failed and store its FAILED/CANCELLED record.
+ * Uses a conditional update so a concurrent valid payment can never be
+ * overwritten, and record creation is idempotent for repeated callbacks.
+ */
+async function failOrderAndRecord(order, recordStatus, extra = {}) {
+  const updated = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      paymentStatus: "unpaid",
+      status: { $in: ["pending", "failed"] },
+    },
+    { $set: { status: "failed" } },
+    { new: true }
+  );
+
+  if (!updated) {
+    const fresh = await Order.findById(order._id);
+    return { order: fresh || order, updated: false };
+  }
+
+  await createPaymentRecord(updated, recordStatus, extra);
+  return { order: updated, updated: true };
 }
 
 /**
@@ -118,8 +163,13 @@ export async function initPaymentForOrder(user, orderOrId) {
     );
   }
 
-  const tranId = generateTranId();
-  order.tranId = tranId;
+  // Reuse the existing tranId while the order is still pending so a checkout
+  // session that was already opened is not orphaned; generate a fresh one
+  // only when retrying after a failed/cancelled attempt.
+  if (!order.tranId || order.status === "failed") {
+    order.tranId = generateTranId();
+  }
+  const tranId = order.tranId;
   if (order.status === "failed") order.status = "pending";
   await order.save();
 
@@ -135,6 +185,8 @@ export async function initPaymentForOrder(user, orderOrId) {
     shipping_method: "NO",
     num_of_item: 1,
     product_name: order.batchTitle || order.cropName || "Harvest pre-order",
+    // sslcommerz-lts reads `productcategory` (no underscore); keep both keys.
+    productcategory: "Agriculture",
     product_category: "Agriculture",
     product_profile: "general",
     cus_name: order.buyerName || user.name,
@@ -191,16 +243,20 @@ async function completePayment(payload = {}) {
     return { ok: false, status: "failed", message: "Order not found.", tranId };
   }
 
-  // Already processed (e.g. IPN arrived before the browser redirect).
+  // Already processed (e.g. IPN arrived before the browser redirect, or the
+  // buyer double-submitted / refreshed the callback).
   if (
     order.paymentStatus === "paid" ||
+    order.paymentStatus === "refund_pending" ||
     order.status === "cancelled" ||
     order.status === "confirmed" ||
     order.status === "dispatched" ||
     order.status === "delivered"
   ) {
     return {
-      ok: order.paymentStatus === "paid" || order.paymentStatus === "refund_pending",
+      ok:
+        order.paymentStatus === "paid" ||
+        order.paymentStatus === "refund_pending",
       status: "success",
       alreadyProcessed: true,
       soldOut: order.paymentStatus === "refund_pending",
@@ -210,12 +266,16 @@ async function completePayment(payload = {}) {
   }
 
   if (!valId) {
-    await createPaymentRecord(order, "FAILED", {
+    const { order: updated } = await failOrderAndRecord(order, "FAILED", {
       gatewayResponse: toStoredResponse(payload),
     });
-    order.status = "failed";
-    await order.save();
-    return { ok: false, status: "failed", message: "Missing val_id.", order, tranId };
+    return {
+      ok: false,
+      status: "failed",
+      message: "Missing val_id.",
+      order: updated,
+      tranId,
+    };
   }
 
   const { storeId, storePass, isLive } = getStoreConfig();
@@ -228,6 +288,20 @@ async function completePayment(payload = {}) {
     validation = error;
   }
 
+  // Gateway unreachable / timeout: do not mark the order failed or consume
+  // stock. The IPN or a retry can reconcile once validation is reachable.
+  if (validation instanceof Error) {
+    return {
+      ok: false,
+      status: "failed",
+      temporary: true,
+      message:
+        "Could not verify this payment with SSLCommerz right now. Please wait a moment and check your orders.",
+      order,
+      tranId,
+    };
+  }
+
   const validStatus = ["VALID", "VALIDATED"].includes(validation?.status);
   const amountMatches =
     validation &&
@@ -237,17 +311,36 @@ async function completePayment(payload = {}) {
     (!validation.tran_id || String(validation.tran_id) === String(order.tranId));
 
   if (!validStatus || !amountMatches || !tranMatches) {
-    await createPaymentRecord(order, "FAILED", {
+    const { order: updated } = await failOrderAndRecord(order, "FAILED", {
       valId,
       gatewayResponse: toStoredResponse(validation),
     });
-    order.status = "failed";
-    await order.save();
     return {
       ok: false,
       status: "failed",
       message: "Payment validation failed.",
-      order,
+      order: updated,
+      tranId,
+    };
+  }
+
+  // Atomic claim: only one callback can create the VALID record for this
+  // tranId (unique index on { tranId, status }). The loser treats the payment
+  // as already processed, so stock is never decremented twice.
+  const paymentClaim = await createPaymentRecord(order, "VALID", {
+    valId,
+    cardType: validation.card_type || "",
+    gatewayResponse: toStoredResponse(validation),
+  });
+
+  if (!paymentClaim.created) {
+    const fresh = await Order.findById(order._id);
+    return {
+      ok: true,
+      status: "success",
+      alreadyProcessed: true,
+      soldOut: fresh?.paymentStatus === "refund_pending",
+      order: fresh || order,
       tranId,
     };
   }
@@ -263,37 +356,35 @@ async function completePayment(payload = {}) {
     { new: true }
   );
 
-  await createPaymentRecord(order, "VALID", {
-    valId,
-    cardType: validation.card_type || "",
-    gatewayResponse: toStoredResponse(validation),
-  });
-
   if (!updatedBatch) {
     // The kg is gone (or batch was closed): keep VALID payment for refund.
-    order.status = "cancelled";
-    order.paymentStatus = "refund_pending";
-    await order.save();
+    const cancelled = await Order.findByIdAndUpdate(
+      order._id,
+      { $set: { status: "cancelled", paymentStatus: "refund_pending" } },
+      { new: true }
+    );
     return {
       ok: true,
       status: "success",
       soldOut: true,
       message: "Batch sold out — order cancelled with refund pending.",
-      order,
+      order: cancelled || order,
       tranId,
     };
   }
 
-  order.status = "confirmed";
-  order.paymentStatus = "paid";
-  await order.save();
+  const confirmed = await Order.findByIdAndUpdate(
+    order._id,
+    { $set: { status: "confirmed", paymentStatus: "paid" } },
+    { new: true }
+  );
 
   return {
     ok: true,
     status: "success",
     soldOut: false,
     message: "Payment validated and order confirmed.",
-    order,
+    order: confirmed || order,
     tranId,
   };
 }
@@ -305,22 +396,18 @@ async function markPaymentFailed(payload = {}, recordStatus = "FAILED") {
   const order = await Order.findOne({ tranId });
   if (!order) return { order: null, tranId };
 
+  // Never fails/overwrites an order that is already paid or fulfilled.
   if (
-    order.paymentStatus === "paid" ||
-    order.paymentStatus === "refund_pending" ||
-    order.status === "confirmed" ||
-    order.status === "dispatched" ||
-    order.status === "delivered"
+    order.paymentStatus !== "unpaid" ||
+    !["pending", "failed"].includes(order.status)
   ) {
     return { order, tranId };
   }
 
-  await createPaymentRecord(order, recordStatus, {
+  const { order: updated } = await failOrderAndRecord(order, recordStatus, {
     gatewayResponse: toStoredResponse(payload),
   });
-  order.status = "failed";
-  await order.save();
-  return { order, tranId };
+  return { order: updated, tranId };
 }
 
 /** SSLCommerz POSTs/redirects here after a successful payment. */
@@ -346,6 +433,15 @@ export async function handleCancel(payload = {}) {
 }
 
 export async function handleIpn(payload = {}) {
+  const status = String(payload.status || "").toUpperCase();
+  if (status === "FAILED") {
+    await markPaymentFailed(payload, "FAILED");
+    return { ok: true, message: "IPN: failed payment recorded." };
+  }
+  if (status === "CANCELLED") {
+    await markPaymentFailed(payload, "CANCELLED");
+    return { ok: true, message: "IPN: cancelled payment recorded." };
+  }
   return completePayment(payload);
 }
 

@@ -641,7 +641,7 @@ Make sure the test accounts work on the live site and that the seed data covers 
 
 ## Progress Tracker
 
-> **Last updated:** 2026-12-20  
+> **Last updated:** 2026-12-21  
 > **Status legend:** `[x]` Done · `[~]` Partial / differs from spec · `[ ]` Pending  
 > **Current repo layout:** Express 5 backend in `src/` (`package.json`) and Next.js 16 frontend in `web/` (`web/package.json`). Original requirements above are untouched.
 
@@ -693,13 +693,15 @@ Make sure the test accounts work on the live site and that the seed data covers 
 - [x] Frontend `/payment/success`, `/payment/fail`, `/payment/cancel` pages: order lookup by tranId, sold-out/refund-pending message, fail/cancel "nothing charged" + Retry Payment, links to My Orders/batch.
 - [x] Smoke-tested: order creation + SSLCommerz init returned a sandbox `GatewayPageURL`; fail callback redirected to `/payment/fail?tranId=...`, marked order `failed` and stored a `FAILED` payment record; invalid `val_id` success callback redirected to `/payment/fail`.
 - [ ] Full browser checkout on the SSLCommerz sandbox page with a test card/bKash number not yet exercised end-to-end.
+- [x] **Reviewed & hardened 2026-12-21 (sandbox only):** see section 12 for fixes and test results.
 
 ### 7. AI Integration (Google Gemini)
-- [x] `src/modules/ai` (route/controller/service) with Gemini REST calls; API key read only on Express server; model `GEMINI_MODEL` (default `gemini-2.0-flash`).
+- [x] `src/modules/ai` (route/controller/service) with Gemini REST calls; API key read only on Express server (sent via `x-goog-api-key` header, no longer in the query string); model `GEMINI_MODEL` (default `gemini-flash-lite-latest`).
 - [x] `POST /api/ai/chat` (`verifyUser`): Harvest Assistant system instruction + live open batches and active crops from MongoDB, short chat history, 429 free-tier and timeout/empty friendly errors.
 - [x] `POST /api/ai/batch-description` (`verifyOperator`): AI batch description writer wired to Add Batch page.
 - [x] `/ai` UI with loading/typing state, friendly error banner + toast, suggested prompts; reachable from navbar and dashboards.
-- [~] Blocked on missing `GEMINI_API_KEY` in server `.env` (empty → returns friendly `503`). Verified the 503 response and operator 403; add a real Google AI Studio key to test live answers.
+- [x] **Tested live with real `GEMINI_API_KEY` (2026-12-21):** both AI features return real Gemini answers grounded in live MongoDB data (11 open batches). See section 11 for the fix and full test results.
+- [x] Model resilience: `callGemini` tries the configured model first, then falls back across a candidate list (`gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-flash-latest`) when a model is retired (404), overloaded (503/5xx), rate-limited (429), times out or returns empty; retired models are remembered and skipped on later calls.
 
 ### 8. Challenge Part (10 Marks)
 - [x] **Challenge 1:** `GET /api/batches` server-side `search` (title/crop name), `category`, `district`, `sort` (`price-asc`, `price-desc`, `harvest`, `latest`), URL-synced on `/batches` and reset to page 1 on filter change. Smoke-tested category/district/search/sort combinations.
@@ -720,4 +722,75 @@ Make sure the test accounts work on the live site and that the seed data covers 
 - [x] Backend smoke tests via HTTP (server on `:5000`, Next on `:3000`): health check; batch search/filter/sort/pagination; auth token exchange for all roles; admin stats/users/batches/payments; operator stats/my batches/batch orders; unverified operator blocked; user orders/stats/payments; AI 503 + role checks; crop CRUD + used-crop delete block; operator verify toggle; batch create/edit/status/delete; order create → SSLCommerz init → fail callback → payment record.
 - [x] All public and dashboard page routes return `200` and unknown routes return `404`.
 - [ ] Manual browser walkthrough with clicks/visual QA not performed (no browser automation available in this session).
-- [ ] Git commits, production deployment and real Gemini/SSLCommerz live checkout still pending.
+- [ ] Git commits, production deployment and real SSLCommerz live checkout still pending.
+
+### 11. Gemini AI Verification & Fix (2026-12-21)
+**Issue found:** `GEMINI_MODEL=gemini-2.0-flash` had been retired by Google (`404: This model models/gemini-2.0-flash is no longer available ... use models/gemini-3.8-flash`), so every AI call failed even though `GEMINI_API_KEY` was valid. Probing the key showed the full Flash models (`gemini-3.8-flash`, `gemini-flash-latest`, `gemini-3.5-flash`, `gemini-3.6-flash`, `gemini-3.7-flash`, `gemini-3.1-flash-lite`) currently return `503 UNAVAILABLE` ("high demand"), while `gemini-flash-lite-latest` and `gemini-3.5-flash-lite` respond `200`.
+
+**Fix (scoped to AI integration only):**
+- `src/modules/ai/ai.service.js`: replaced single-model `callGemini` with candidate-chain fallback (`configured model → gemini-flash-lite-latest → gemini-3.5-flash-lite → gemini-flash-latest`); retries next model on 404 (and remembers retired models in a module-level set so they are skipped on later calls), 429, 5xx/503, timeout/network error and empty reply; non-retryable 4xx return immediately; preserves friendly 429/503/502 error messages. Sends the API key in the `x-goog-api-key` header instead of the URL query string. Default model constant is now `gemini-flash-lite-latest`.
+- `.env`: `GEMINI_MODEL=gemini-flash-lite-latest` (value only; key unchanged).
+- `README.md`: corrected the documented `GEMINI_MODEL` default and noted the fallback behaviour.
+- No frontend changes required: `web/src/app/ai/page.tsx` and the Add Batch description writer already matched the `{ reply, batchesConsidered }` / `{ description }` response shapes and error handling.
+
+**Test results (real HTTP calls to Express on :5000 against live MongoDB Atlas; JWTs minted via the app's `signToken` for the existing admin/operator/user accounts, since seed users with known passwords are not present in the current DB):**
+- `POST /api/ai/chat` no token → `401 Unauthorized`. ✅
+- `POST /api/ai/chat` operator JWT → `403 Forbidden` ("Only user accounts can do this"). ✅
+- `POST /api/ai/chat` admin JWT → `403 Forbidden`. ✅
+- `POST /api/ai/chat` empty message → `400 "Please type a message."`; >1200 chars → `400 "Message is too long..."`. ✅
+- `POST /api/ai/chat` user JWT, "I need 5 kg of good mango in Dhaka..." → `200` in ~1.7 s, reply recommended a real open batch ("mango badg" — Himsagar Mango, Bandarban, ৳100/kg, delivery ৳80) and correctly calculated total ৳580 (`batchesConsidered: 11`). ✅
+- `POST /api/ai/chat` with follow-up history → `200`, reply stayed grounded in the listed batches and their delivery charges. ✅
+- Live-data grounding check: temporary test crop + open batch inserted, then cleaned up; chat context included the live collections (11 real open batches were present in `batches`; note Mongoose collections are plural `crops`/`batches`/`orders`/`payments`, BetterAuth uses `user`). ✅
+- `POST /api/ai/batch-description` user JWT → `403 Forbidden`; missing crop → `400 "Crop name is required."`. ✅
+- `POST /api/ai/batch-description` operator JWT → `200`, returned a 3-sentence, 60-word description with no markdown/emojis in ~6.6 s (builder model latency / fallback attempt). ✅
+- Retired-model fallback test (in-process with `GEMINI_MODEL=gemini-2.0-flash`): first `chatWithAssistant` returned real answer after auto-fallback (~4.5 s including one 404), second call skipped the retired model (~2.6 s), `writeBatchDescription` returned a real description. ✅
+- `/ai` page on `:3000` returns `200`. ✅
+- Temp test files removed; leftover empty `batch`/`crop` collections dropped; DB counts unchanged (16 batches, 11 crops, 15 orders, 13 payments, 3 users). ✅
+
+**Remaining issues / notes:**
+- Seed accounts (`admin@krishihaat.com`, `operator1@krishihaat.com`, `user@krishihaat.com`) are not in the current database (only 3 real signed-up accounts exist); this task did not re-run the destructive `npm run seed`. Documented seed credentials should be re-seeded before final submission.
+- Full Flash Gemini models were intermittently `503 UNAVAILABLE` (Google-side capacity), so requests may take longer when the fallback chain is exercised; fallback keeps the feature working.
+- Browser-based UI walkthrough of `/ai` and the Add Batch "AI draft" button (clicking through loading/error states) was not done (no browser automation in this session); API and page-load checks passed.
+- Production deployment and real Gemini check from the live domain still pending.
+
+### 12. SSLCommerz Payment Review & Hardening (2026-12-21)
+**Mode confirmed:** Sandbox only. `.env` has `SSLCOMMERZ_IS_LIVE=false`; `SSLCOMMERZ_STORE_ID`/`SSLCOMMERZ_STORE_PASSWORD` are the sandbox store credentials; `SERVER_URL=http://localhost:5000`, `FRONTEND_URL=http://localhost:3000`. Callback URLs are built from `SERVER_URL`: `/api/payments/success|fail|cancel|ipn`; redirects go to `${FRONTEND_URL}/payment/success|fail|cancel?tranId=...`.
+
+**Issues found & fixed (only payment-related files touched):**
+- **Duplicate payment processing / double stock decrement:** `completePayment` had a non-atomic read-check-act, so concurrent callbacks (IPN + browser success, or double POST) could both validate, both decrement `availableKg` and both create `VALID` records. Added a unique compound index `{ tranId: 1, status: 1 }` on `payments` (`payment.model.js`) and made `createPaymentRecord` idempotent (catches duplicate-key `11000`). The success path now atomically claims the payment by creating the `VALID` record first; only the winner decrements stock and updates the order, and the loser returns `alreadyProcessed: true`. Repeated fail/cancel callbacks no longer create duplicate `FAILED`/`CANCELLED` records.
+- **Paid orders could be overwritten by late callbacks:** fail/cancel handling now uses a conditional `Order.findOneAndUpdate({ _id, paymentStatus: "unpaid", status: { $in: ["pending", "failed"] } }, ...)` so a stale fail/cancel callback can never change a confirmed/paid order (and adds no record).
+- **Validation network error was treated as failed payment:** if the SSLCommerz validation API is unreachable/times out (library returns an `Error`), the order is left `pending`/`unpaid` with no payment record and no stock change (IPN/retry can reconcile) instead of being marked failed.
+- **Restart/re-checkout could orphan an in-flight session:** `initPaymentForOrder` now reuses the order's existing `tranId` while it is still `pending` (including the initial create flow) and generates a new `tranId` only when retrying a `failed` order.
+- **Init field bug:** `sslcommerz-lts` reads `productcategory` (no underscore), not `product_category`, so the product category was being sent empty. Now sends both keys.
+- **IPN statuses:** `handleIpn` now handles payload `status: FAILED` / `CANCELLED` explicitly (records `FAILED`/`CANCELLED` via `markPaymentFailed`) instead of only the validation path.
+- **Sandbox safety guard:** live mode now requires BOTH `SSLCOMMERZ_IS_LIVE=true` AND `ALLOW_LIVE_PAYMENTS=true`. If `SSLCOMMERZ_IS_LIVE=true` is set without `ALLOW_LIVE_PAYMENTS=true`, the server logs a warning and stays on `https://sandbox.sslcommerz.com`, so no real payment can be processed by accident. Documented the optional `ALLOW_LIVE_PAYMENTS` variable in `README.md`.
+
+**Test results — real HTTP + real SSLCommerz sandbox (Express on :5000, live Atlas DB):**
+- `POST /api/orders` → `201`, returns `GatewayPageURL` on `sandbox.sslcommerz.com`, order saved `pending`/`unpaid`. ✅
+- Checkout URL reachable (`200`, easyCheckout page). ✅
+- `POST /api/payments/initiate` while `pending` → `201`, same `tranId` reused, sandbox URL. ✅
+- `POST /api/payments/fail` (twice) → `302` to `FRONTEND/payment/fail?tranId=...`; order `failed`/`unpaid`; exactly **1** `FAILED` record. ✅
+- `POST /api/payments/cancel` (twice) → `302` to `FRONTEND/payment/cancel?tranId=...`; exactly **1** `CANCELLED` record. ✅
+- Retry after failure via `/api/payments/initiate` → new `tranId` generated, order back to `pending`/`unpaid`, sandbox URL. ✅
+- `POST /api/payments/success` with a fake `val_id` (real sandbox validation API called) → redirects to `/payment/fail`; order `failed`/`unpaid`; **0** `VALID` records, **1** `FAILED`; batch `availableKg` unchanged. ✅
+- Success callback with missing `val_id`, and callback for unknown `tran_id` → both redirect to `/payment/fail` without errors. ✅
+
+**Test results — in-process gateway-mock logic tests (temporary batch/orders, cleaned up; 28 checks total, all passed):**
+- Happy path: validated `VALID` payment → redirect `/payment/success?tranId=...`; order `confirmed`/`paid`; stock decremented once; `VALID` record saved with `valId`/`cardType`. ✅
+- Duplicate sequential success + IPN → redirect success, `alreadyProcessed`, stock decremented only once, one `VALID` record. ✅
+- 4 concurrent callbacks (`handleSuccess` ×3 + `handleIpn`) → one `VALID` record, stock decremented once, order `confirmed`/`paid`, all succeeded. ✅
+- Stale `handleFail` on a paid order → order stays `confirmed`/`paid`, no `FAILED` record added. ✅
+- Oversell (3 orders × 10 kg vs 20 kg stock): first two paid, third → `cancelled`/`refund_pending`, redirect includes `soldout=1`, `VALID` kept for refund, `availableKg` ends at `0` (never negative). ✅
+- Amount mismatch (validated amount ≠ order total) → redirect fail, order `failed`/`unpaid`, `FAILED` record, no `VALID`, stock untouched. ✅
+- Validation network error → redirect fail, order stays `pending`/`unpaid`, no payment record, stock untouched. ✅
+- IPN `FAILED` (twice → one record) and `CANCELLED` (one record), order `failed`/`unpaid`. ✅
+- Missing `val_id` in success → order `failed` + one `FAILED` record. ✅
+- Sandbox guard: `SSLCOMMERZ_IS_LIVE=true` alone → `baseURL = https://sandbox.sslcommerz.com`; with both flags true → `https://securepay.sslcommerz.com`; local `.env` still sandbox. ✅
+
+**DB state after tests:** restored exactly to baseline — 15 orders, 13 payments, 16 batches, 11 crops, 3 users; temp orders/payments/batch deleted. Unique index `tranId_1_status_1` present on `payments`. Temp scripts removed.
+
+**Remaining issues / notes:**
+- Full interactive card/bKash entry on the SSLCommerz hosted EasyCheckout page was not automated (it is an Angular SPA with card/OTP steps); real init + real validation + mocked success path were tested instead. Manual browser checkout with an SSLCommerz sandbox test card is still recommended.
+- When deployed, `SERVER_URL` must be the public HTTPS API domain (and `FRONTEND_URL` the public site) so SSLCommerz callbacks/IPN reach the server; on localhost the browser callbacks work but IPN cannot reach `localhost:5000`.
+- Seed accounts are still absent from the current DB (only the 3 signed-up accounts exist) — unchanged from section 11.
+- The `sslcommerz-lts` library logs a Mongoose deprecation warning for `new: true` in `findOneAndUpdate` (existing library/internal usage); harmless for now.

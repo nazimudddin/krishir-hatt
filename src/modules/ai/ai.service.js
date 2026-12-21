@@ -2,31 +2,36 @@ import { createHttpError } from "../../utils/helpers.js";
 import { Batch } from "../batch/batch.model.js";
 import { Crop } from "../crop/crop.model.js";
 
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
+// Tried in order when the configured model is retired, overloaded or rate-limited.
+const FALLBACK_MODELS = [
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
+];
+// Models that Gemini reported as retired (404); skipped on later calls.
+const retiredModels = new Set();
+
 const getConfig = () => {
   const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
-  const model = String(process.env.GEMINI_MODEL || "gemini-2.0-flash").trim();
-  return { apiKey, model };
+  const configured = String(process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  const models = [...new Set([configured, ...FALLBACK_MODELS].filter(Boolean))];
+  return { apiKey, models };
 };
 
-async function callGemini({ systemInstruction, contents }) {
-  const { apiKey, model } = getConfig();
-
-  if (!apiKey) {
-    throw createHttpError(
-      503,
-      "The AI assistant is not configured yet. Add GEMINI_API_KEY to the server environment."
-    );
-  }
-
+async function requestGemini({ apiKey, model, systemInstruction, contents }) {
   let response;
   try {
     response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      )}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           system_instruction: {
             parts: [{ text: systemInstruction }],
@@ -41,27 +46,45 @@ async function callGemini({ systemInstruction, contents }) {
       }
     );
   } catch (error) {
-    throw createHttpError(
-      503,
-      error?.name === "TimeoutError"
-        ? "The AI assistant took too long to respond. Please try again."
-        : "Could not reach the Gemini AI service right now."
-    );
+    return {
+      retryable: true,
+      error: createHttpError(
+        503,
+        error?.name === "TimeoutError"
+          ? "The AI assistant took too long to respond. Please try again."
+          : "Could not reach the Gemini AI service right now."
+      ),
+    };
   }
 
   const data = await response.json().catch(() => null);
 
   if (response.status === 429) {
-    throw createHttpError(
-      429,
-      "The AI assistant has reached its free-tier limit. Please wait a moment and try again."
-    );
+    return {
+      retryable: true,
+      error: createHttpError(
+        429,
+        "The AI assistant has reached its free-tier limit. Please wait a moment and try again."
+      ),
+    };
+  }
+  if (response.status === 404) {
+    // Model retired for this API key - remember it and try the next one.
+    retiredModels.add(model);
+    return { retryable: true, retired: true };
   }
   if (!response.ok) {
     const reason =
-      data?.error?.message ||
-      `Gemini returned an error (${response.status}).`;
-    throw createHttpError(503, `AI service error: ${reason}`);
+      data?.error?.message || `Gemini returned an error (${response.status}).`;
+    // 503/500/502/504 (e.g. "high demand") and other server-side faults: try the next model.
+    const retryable = response.status >= 500;
+    return {
+      retryable,
+      error: createHttpError(
+        retryable ? 503 : 502,
+        `AI service error: ${reason}`
+      ),
+    };
   }
 
   const text = (data?.candidates?.[0]?.content?.parts || [])
@@ -70,9 +93,45 @@ async function callGemini({ systemInstruction, contents }) {
     .trim();
 
   if (!text) {
-    throw createHttpError(502, "The AI assistant returned an empty reply.");
+    return {
+      retryable: true,
+      error: createHttpError(502, "The AI assistant returned an empty reply."),
+    };
   }
-  return text;
+  return { text };
+}
+
+async function callGemini({ systemInstruction, contents }) {
+  const { apiKey, models } = getConfig();
+
+  if (!apiKey) {
+    throw createHttpError(
+      503,
+      "The AI assistant is not configured yet. Add GEMINI_API_KEY to the server environment."
+    );
+  }
+
+  const candidates = models.filter((model) => !retiredModels.has(model));
+  // If everything was marked retired, retry the configured list once.
+  const modelsToTry = candidates.length ? candidates : models;
+
+  let lastError = null;
+  for (const model of modelsToTry) {
+    const result = await requestGemini({
+      apiKey,
+      model,
+      systemInstruction,
+      contents,
+    });
+    if (result.text) return result.text;
+    if (result.error) lastError = result.error;
+    if (!result.retryable) break;
+  }
+
+  throw (
+    lastError ||
+    createHttpError(503, "The AI assistant is temporarily unavailable. Please try again.")
+  );
 }
 
 /** Buyer: Harvest Assistant chatbot with live open-batch context from MongoDB. */

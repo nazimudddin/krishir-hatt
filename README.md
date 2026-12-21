@@ -94,10 +94,10 @@ Seed data covers 11 crops (1 inactive), 15 batches (open, sold out, dispatched, 
 3. SSLCommerz posts to the server's `/api/payments/success`, `/fail` or `/cancel` URLs (`SERVER_URL` based). Success validates `val_id` with SSLCommerz, checks amount and `tran_id`, then:
    - **Challenge 4:** atomically decrements stock with `Batch.findOneAndUpdate({ _id, status: "open", availableKg: { $gte: quantityKg } }, { $inc: { availableKg: -quantityKg } }, { new: true })`. If the result is `null`, the order becomes `cancelled` / `refund_pending` while the `VALID` payment record is kept for refund, and the buyer sees a sold-out/refund-pending message.
    - Otherwise the order becomes `confirmed` / `paid`, and a `VALID` record is saved in `payments`; `availableKg` only decreases after a validated payment.
-4. Fail/cancel callbacks mark the order `failed` and store `FAILED` / `CANCELLED` payment records.
+4. Fail/cancel callbacks mark the order `failed` and store `FAILED` / `CANCELLED` payment records (idempotent — repeated callbacks never duplicate records). Success callbacks claim the payment via a unique `{ tranId, status }` index so concurrent IPN/browser callbacks never double-decrement stock. The gateway stays in sandbox unless both `SSLCOMMERZ_IS_LIVE=true` and `ALLOW_LIVE_PAYMENTS=true` are set.
 
 ### AI Integration (Google Gemini — server-side only)
-- `src/modules/ai` calls Gemini (`GEMINI_MODEL`, default `gemini-2.0-flash`) from Express using `GEMINI_API_KEY`; the key never reaches the browser.
+- `src/modules/ai` calls Gemini (`GEMINI_MODEL`, default `gemini-flash-lite-latest`, with automatic fallback across available Flash models) from Express using `GEMINI_API_KEY`; the key never reaches the browser.
 - **Harvest Assistant** (`POST /api/ai/chat`, buyer only): a friendly farm-produce system instruction plus live open batches and active crops from MongoDB, so answers recommend real KrishiHaat listings (e.g. *"I need 10 kg of good mango in Dhaka this month"*). UI at `/ai` (linked in the navbar) has suggestions, a typing/loading state and friendly error bubbles.
 - **AI Batch Description Writer** (`POST /api/ai/batch-description`, operator only): generates an attractive batch description from crop, district and quality keywords on the Add Batch page.
 - If `GEMINI_API_KEY` is empty or the free-tier limit is hit, endpoints return a friendly message (`503` when unconfigured, `429` on rate limit) shown as a toast/error banner.
@@ -159,10 +159,11 @@ BETTER_AUTH_SECRET=<shared with web>
 BETTER_AUTH_URL=http://localhost:3000
 JWT_SECRET=<long random secret>
 GEMINI_API_KEY=<Google AI Studio key>
-GEMINI_MODEL=gemini-2.0-flash
+GEMINI_MODEL=gemini-flash-lite-latest
 SSLCOMMERZ_STORE_ID=<sandbox store id>
 SSLCOMMERZ_STORE_PASSWORD=<sandbox store password>
 SSLCOMMERZ_IS_LIVE=false
+ALLOW_LIVE_PAYMENTS=            # optional; live mode requires BOTH SSLCOMMERZ_IS_LIVE=true AND ALLOW_LIVE_PAYMENTS=true
 MONGODB_URI=<MongoDB Atlas connection string>
 DB_NAME=krishi-haat
 ```

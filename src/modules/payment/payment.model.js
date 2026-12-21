@@ -42,6 +42,11 @@ const paymentSchema = new mongoose.Schema(
   }
 );
 
+// One payment record per transaction per outcome (a failed/cancelled try and
+// a later valid one use different tranIds on retry, and repeated callbacks
+// for the same tranId must not create duplicate rows).
+paymentSchema.index({ tranId: 1, status: 1 }, { unique: true });
+
 export const Payment =
   mongoose.models.Payment ||
   mongoose.model("Payment", paymentSchema, "payments");

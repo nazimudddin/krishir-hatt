@@ -111,8 +111,8 @@ export function Navbar() {
     : null;
 
   useEffect(() => {
-    syncAuthTokenForUser(session?.user?.email);
-  }, [session?.user?.email]);
+    if (!isPending) syncAuthTokenForUser(session?.user?.email);
+  }, [isPending, session?.user?.email]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);

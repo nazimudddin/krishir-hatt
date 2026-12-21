@@ -325,16 +325,24 @@ export function syncAuthTokenForUser(email?: string | null) {
     return;
   }
   const token = cachedToken === undefined ? readStoredToken() : cachedToken;
-  if (!token) return;
+  if (!token) {
+    // No known token for a signed-in session yet: allow the next API call to
+    // exchange the BetterAuth cookie for a JWT instead of reusing a stale
+    // logged-out (null) cache entry.
+    cachedToken = undefined;
+    return;
+  }
   try {
     const payloadPart = token.split(".")[1] || "";
     const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
     const decoded = JSON.parse(atob(normalized));
     if (String(decoded?.email || "").toLowerCase() !== current) {
       clearAuthToken();
+      cachedToken = undefined;
     }
   } catch {
     clearAuthToken();
+    cachedToken = undefined;
   }
 }
 
@@ -357,6 +365,21 @@ export async function getAuthToken(forceRefresh = false): Promise<string | null>
 
   tokenPromise = (async () => {
     try {
+      // Check the same-origin BetterAuth session first so logged-out visitors
+      // don't trigger a 401 from the Express token endpoint.
+      if (typeof window !== "undefined") {
+        const sessionResponse = await fetch("/api/auth/get-session", {
+          credentials: "include",
+        }).catch(() => null);
+        if (sessionResponse?.ok) {
+          const sessionData = await sessionResponse.json().catch(() => null);
+          if (!sessionData?.user?.email) {
+            storeToken(null);
+            return null;
+          }
+        }
+      }
+
       const response = await fetch(`${API_URL}/api/auth/token`, {
         method: "GET",
         credentials: "include",

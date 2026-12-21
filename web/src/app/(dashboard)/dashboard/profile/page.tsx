@@ -241,20 +241,20 @@ export default function ProfilePage() {
           </div>
 
           <div className="px-6 pb-6">
-            <div className="-mt-10 flex items-end gap-4">
+            <div className="flex items-start gap-4">
               {user.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={user.image}
                   alt={user.name}
-                  className="size-20 shrink-0 rounded-3xl border-4 border-ivory object-cover shadow-[0_18px_34px_-18px_rgba(20,83,45,0.9)]"
+                  className="relative z-10 -mt-10 size-20 shrink-0 rounded-3xl border-4 border-ivory object-cover shadow-[0_18px_34px_-18px_rgba(20,83,45,0.9)]"
                 />
               ) : (
-                <span className="grid size-20 shrink-0 place-items-center rounded-3xl border-4 border-ivory bg-[linear-gradient(145deg,#22c55e,#14532d)] text-2xl font-bold text-white shadow-[0_18px_34px_-18px_rgba(20,83,45,0.9)]">
+                <span className="relative z-10 -mt-10 grid size-20 shrink-0 place-items-center rounded-3xl border-4 border-ivory bg-[linear-gradient(145deg,#22c55e,#14532d)] text-2xl font-bold text-white shadow-[0_18px_34px_-18px_rgba(20,83,45,0.9)]">
                   {getInitials(user.name)}
                 </span>
               )}
-              <div className="min-w-0 pb-1">
+              <div className="min-w-0 pt-1">
                 <h2 className="truncate text-xl font-bold tracking-tight text-ink">
                   {user.name}
                 </h2>

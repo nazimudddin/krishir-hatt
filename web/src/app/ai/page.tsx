@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { MessageMarkdown } from "@/components/ai/message-markdown";
 import { SiteShell } from "@/components/site/site-shell";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -298,7 +299,8 @@ export default function AiAssistantPage() {
                     </span>
                     <div
                       className={cn(
-                        "max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-7 whitespace-pre-wrap shadow-sm sm:max-w-[74%]",
+                        "max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-7 shadow-sm sm:max-w-[74%]",
+                        isUser || message.error ? "whitespace-pre-wrap" : "",
                         isUser
                           ? "rounded-tr-md bg-[linear-gradient(120deg,#16a34a,#14532d)] text-white"
                           : message.error
@@ -306,7 +308,11 @@ export default function AiAssistantPage() {
                             : "rounded-tl-md border border-ink/10 bg-white text-ink"
                       )}
                     >
-                      {message.text}
+                      {isUser || message.error ? (
+                        message.text
+                      ) : (
+                        <MessageMarkdown text={message.text} />
+                      )}
                     </div>
                   </div>
                 );

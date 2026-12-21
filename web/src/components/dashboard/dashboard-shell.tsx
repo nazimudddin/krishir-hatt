@@ -355,8 +355,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     | undefined;
 
   useEffect(() => {
-    syncAuthTokenForUser(session?.user?.email);
-  }, [session?.user?.email]);
+    if (!isPending) syncAuthTokenForUser(session?.user?.email);
+  }, [isPending, session?.user?.email]);
 
   const role = rawUser ? normalizeRole(rawUser.role) : null;
   const user: AppUser | null = rawUser

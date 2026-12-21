@@ -262,7 +262,7 @@ export function LandingPage() {
         </div>
 
         <div className="relative mx-auto max-w-7xl px-4 pt-10 pb-16 sm:px-6 sm:pt-14 lg:px-8 lg:pt-16 lg:pb-20">
-          <div className="grid items-center gap-16 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:gap-10">
+          <div className="grid grid-cols-1 items-center gap-16 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:gap-10">
             <motion.div
               initial={{ opacity: 0, y: 22 }}
               animate={{ opacity: 1, y: 0 }}
@@ -277,8 +277,8 @@ export function LandingPage() {
                 <span className="text-[10px] font-semibold tracking-[0.16em] text-brand uppercase">
                   Farm-to-home pre-orders
                 </span>
-                <span className="h-3 w-px bg-ink/15" />
-                Harvested after you order
+                <span className="hidden h-3 w-px bg-ink/15 sm:block" />
+                <span className="hidden sm:inline">Harvested after you order</span>
               </div>
 
               <h1 className="mt-6 text-[2.7rem] leading-[1.03] font-bold tracking-[-0.035em] text-balance text-ink sm:text-6xl lg:text-[4.05rem] xl:text-[4.4rem]">

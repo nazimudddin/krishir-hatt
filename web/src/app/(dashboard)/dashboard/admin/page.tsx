@@ -150,7 +150,7 @@ export default function AdminOverviewPage() {
         <StatCard
           label="Total Users"
           value={loading ? "—" : formatNumber(stats.totalUsers)}
-          hint={`${stats.totalAccounts} total accounts on KrishiHaat`}
+          hint="Registered buyer accounts"
           icon={Users}
           tone="brand"
         />

@@ -721,7 +721,7 @@ Make sure the test accounts work on the live site and that the seed data covers 
 - [x] `npm run typecheck` and `npm run build` pass in `web/` (all routes compile, including admin pages, profile, operator batch orders and dynamic `/batches/[id]`).
 - [x] Backend smoke tests via HTTP (server on `:5000`, Next on `:3000`): health check; batch search/filter/sort/pagination; auth token exchange for all roles; admin stats/users/batches/payments; operator stats/my batches/batch orders; unverified operator blocked; user orders/stats/payments; AI 503 + role checks; crop CRUD + used-crop delete block; operator verify toggle; batch create/edit/status/delete; order create → SSLCommerz init → fail callback → payment record.
 - [x] All public and dashboard page routes return `200` and unknown routes return `404`.
-- [ ] Manual browser walkthrough with clicks/visual QA not performed (no browser automation available in this session).
+- [x] Manual-style browser walkthrough with clicks/visual QA completed via headless Chrome (desktop 1440×900 + mobile 390×844) across all public pages, auth pages, payment results, all role dashboards, profile, navbar dropdown, logout and 404 — see section 13 below for pages checked and fixes applied.
 - [ ] Git commits, production deployment and real SSLCommerz live checkout still pending.
 
 ### 11. Gemini AI Verification & Fix (2026-12-21)
@@ -794,3 +794,79 @@ Make sure the test accounts work on the live site and that the seed data covers 
 - When deployed, `SERVER_URL` must be the public HTTPS API domain (and `FRONTEND_URL` the public site) so SSLCommerz callbacks/IPN reach the server; on localhost the browser callbacks work but IPN cannot reach `localhost:5000`.
 - Seed accounts are still absent from the current DB (only the 3 signed-up accounts exist) — unchanged from section 11.
 - The `sslcommerz-lts` library logs a Mongoose deprecation warning for `new: true` in `findOneAndUpdate` (existing library/internal usage); harmless for now.
+
+### 13. Manual-Style Browser UI QA (2026-12-21, Puppeteer + headless Chrome)
+Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in project deps), desktop 1440×900 + mobile 390×844, screenshots + console/page-error/failed-request capture. Auth uses temporary BetterAuth session rows for the 3 existing accounts (deleted at the end; no passwords changed).
+
+#### ✅ Home (`/`)
+- Desktop: hero, 6 latest open batch cards (equal height), How It Works, Crops in Season, Why Buy From Farmers + testimonials, CTA and footer all render correctly; sticky header with active-route highlight ("Home"); scroll-reveal animations fire correctly when scrolled.
+- Mobile (390px): **found & fixed** hero content overflow — the hero grid had an implicit `auto` column (442px) inside a 358px container, clipping the H1/paragraph/buttons on the right; added `grid-cols-1` to the grid (`landing.tsx`). Also the hero pill badge (369px) slightly overflowed — hid the divider + "Harvested after you order" text below `sm`. After fix: H1 right edge 374px within 390px viewport, no horizontal scroll.
+- **Found & fixed** missing favicon (`/favicon.ico` 404 console error on every page): added `web/src/app/icon.svg` matching the brand mark.
+- Mobile hamburger opens the full menu (Home, Harvest Batches, AI Assistant, About, Login, Register) with active highlight and no overflow. ✅
+
+#### ✅ Harvest Batches (`/batches`)
+- Desktop: 3-column grid, 9 cards/page, `12 open batches found`, pagination `Previous 1 2 Next` with correct `Showing 1–9 of 12`, category/district/sort selects populated, breadcrumb/CTA band and footer render correctly. No console errors.
+- Search "mango": URL becomes `?search=mango`, cards update to 4, server API called with `search=mango`. ✅
+- Filters Category=Fruit, District=Rajshahi, Sort=Price Low→High: URL `?search=mango&category=Fruit&district=Rajshahi&sort=price-asc`, server called with all params, 2 cards. ✅
+- Reload keeps URL params and select/input values (search input, selects repopulated, 2 cards). ✅
+- Pagination: clicking `Next` → `?page=2`, 3 cards shown, Previous enabled. ✅
+- Empty state (`?search=zzzznomatchzzz`): 0 cards, friendly "No harvest batches match your search" panel with reset option. ✅
+- Mobile 390px: 1 column, 9 cards, no horizontal overflow, filters stack vertically. No issues found.
+- Note (not fixed): some seed batch images do not match their crop (e.g. honey/brinjal cards show mango/watermelon photos) — this is seed data, not a UI bug.
+
+#### ✅ Batch Details (`/batches/[id]`)
+- Public desktop: large image, crop/category chips, OPEN badge, operator + district + harvest metadata, 6 fact cards (crop, district, harvest date, price/kg, minimum order, delivery charge), availability progress bar (`1,500 kg / 2,000 kg · 25% pre-ordered`), operator summary card, sticky pre-order card — all render correctly with no console errors/broken images and a single `<h1>`.
+- Logged-out "Pre-order Now" click redirects to the auth page with `?next=/batches/<id>` (lands on `/sign-in?next=…`, which is the existing alias for the login flow). ✅
+- Logged-in buyer: clicking "Pre-order Now" opens the order form pre-filled with read-only name/email; live price summary works (`10 kg × ৳120 = ৳1,200` + `৳150` delivery = `৳1,350`); submitting 2 kg shows inline alert "Minimum order for this batch is 5 kg." plus "Please select your delivery district."; valid 10 kg clears the quantity error. Form does not submit a real order during QA. ✅
+- Operator account: button disabled with amber note "Only buyers can place orders. You are signed in as an operator." ✅
+- Sold out batch (`Sundarbans Deshi Ghee`): shows `SOLD OUT` badge, disabled button and red note "Sold out — every kilogram in this batch has been pre-ordered." ✅
+- Invalid id (`/batches/not-a-real-id`): renders the custom 404 "This field hasn't been planted yet" page. (API returns 400 for the invalid id, logged in console — expected.) ✅
+- Mobile 390px: no horizontal overflow, single-column content, image/metadata/form fit correctly. No UI issues found.
+
+#### ✅ About (`/about`)
+- Desktop: hero (`Pre-order the harvest before it leaves the farm.`), three trust cards, "Four steps from soil to your table", role cards (buyers / operators / admins), batch lifecycle rules, CTA band and footer all render correctly; active nav highlight is "About"; no console errors or broken images.
+- Mobile 390px: no horizontal overflow, headings/cards stack properly. No UI issues found.
+
+#### ✅ AI Assistant (`/ai`)
+- Logged-out: friendly sign-in gate with example questions and Login/Register CTAs; no input shown. ✅
+- Logged-in buyer: suggestions, textarea, Enter-to-send, disabled send when empty/sending, typing indicator + spinner, real Gemini reply grounded in live batches, toast/error handling; mobile 390px no overflow. ✅
+- **Found & fixed** raw Markdown in assistant replies: Gemini returns `**bold**`, `*`/`-` bullets and numbered lists which were rendered as literal characters. Added a small safe React renderer `web/src/components/ai/message-markdown.tsx` (bold/italic/code/headings/lists, no `dangerouslySetInnerHTML`, no new dependency) and used it in the assistant bubble (`web/src/app/ai/page.tsx`). Replies now render as formatted lists with bold labels. ✅
+- **Found & fixed** spurious `401 POST /api/ai/chat` on the first request of a session: `site-shell` called `syncAuthTokenForUser(undefined)` while the BetterAuth session was still loading, which cleared the token cache to `null`; `getAuthToken()` then returned `null` without calling `/api/auth/token`, so the first protected request went out unauthenticated and only succeeded on the 401 retry. `syncAuthTokenForUser` in `web/src/lib/client.ts` now ignores empty-email calls (explicit logout still clears the token). Verified: token exchange happens first and the chat POST returns `200` on the first attempt. ✅
+
+#### ✅ Login / Register (`/login`, `/register` → `/sign-in`, `/sign-up`)
+- Login desktop/mobile: dark split-screen layout renders cleanly with brand, sign-in card, email/password fields, show-password toggle, submit button and sign-up link; mobile stacks to a single card with no overflow. Empty submit shows inline errors ("Email address is required.", "Password is required."); wrong credentials show the "Invalid email or password" alert/toast (the 401 from BetterAuth is expected for bad credentials) and the button re-enables. Logged-in user opening `/login?next=/ai` is redirected to `/ai`. ✅
+- Register desktop/mobile: two-column layout, Buyer/Seller role cards (`aria-pressed`), full name/email/phone/password/address fields; switching to seller updates the copy to "Farm address" and label/placeholder, and submit text changes accordingly. Validation works on client: empty submit shows required errors for all fields; invalid email; password checks for 6+ chars, uppercase and lowercase each show under the field. Logged-in user opening `/register` is redirected to `/dashboard/user`. No horizontal overflow, no broken images, no console errors. ✅
+- Notes (spec gaps, not UI bugs; auth pages were intentionally left untouched in this QA pass): `/login` and `/register` redirect to the existing `/sign-in` & `/sign-up` pages, which have no Google login button, no 64-district dropdown and no Farm/Group Name field for operators (role is sent as legacy `buyer`/`farmer` and mapped server-side).
+
+#### ✅ Payment result pages (`/payment/success`, `/payment/fail`, `/payment/cancel`)
+- Logged-out on `/payment/success?tranId=…`: private gate "Sign in to view your payment result" with Login CTA preserving `?next=` back to the exact result URL. ✅
+- `/payment/success` with a real paid order (`KH-1797867298255-C6A599`): green header "Payment successful!", batch, quantity (5 kg), farm, amount (৳580), transaction ID, `Confirmed` badge, `Paid`, order date, "Go to My Orders" and "Browse more harvests" buttons; no console errors. ✅
+- Refund-pending branch (`?soldout=1` / cancelled order): amber header "Payment received — but the batch sold out" with refund explanation, refund-pending notice box and "Back to Batch" link. ✅
+- `/payment/fail?tranId=…` (unpaid/pending order): red header "Payment failed", "nothing was charged" copy, order details, green reassurance box, enabled "Retry Payment" button (not clicked to avoid creating another gateway session), "Back to Batch" and "My Orders". No-tranId visit shows a friendly "No transaction reference was provided." note. ✅
+- `/payment/cancel?tranId=…`: slate header "Payment cancelled", "Nothing was charged" copy and same action buttons. ✅
+- Mobile 390px: single-column card, no horizontal overflow. No UI issues found.
+
+#### ✅ User Dashboard (`/dashboard/user`, `/dashboard/user/orders`, `/dashboard/user/payments`)
+- Overview: sidebar (Overview, My Orders, Payment History, AI Assistant, Profile + Back to Home/Logout), top bar with avatar/name/role + Back to Home, stats cards (Total Orders `2`, Active Orders `1`, Total Kg Purchased `5 kg`, Total Spent `৳580`), Recent Orders list with status/payment badges and Quick Actions cards all render correctly; no console errors. ✅
+- My Orders: 2 orders with batch thumbnail/title, transaction ID, farm, qty, total, harvest date, `Confirmed`/`Paid` and `Pending`/`Unpaid` badges, "View Batch" link and "Pay Now" on the pending order (not clicked to avoid starting a payment); status filter pills with counts (`All 2`, `Confirmed 1`, …) correctly filter the list (`Confirmed 1` → 1 row; `Failed 0` → empty list). ✅
+- Payment History: summary cards, table row for `KH-1797867298255-C6A599` (`VISA-City Bank`, `VALID`, ৳580, date) matching the DB; layout clean. ✅
+- Role protection: user opening `/dashboard/admin/crops` is redirected back to `/dashboard/user`. ✅
+- Mobile 390px: hamburger opens the sidebar drawer (all links + Back to Home, close button), no horizontal overflow, stat cards stack full-width. ✅ (The bottom-left "N" badge in dev screenshots is the Next.js dev indicator, not part of the UI.) No UI issues found.
+
+#### ✅ Admin Dashboard (`/dashboard/admin`, crops, users, batches, transactions)
+- Overview: admin sidebar (Overview, Manage Crops, Manage Users, All Batches, Transactions, Profile), stats cards (Total Users, Total Operators, Total Batches, Total Revenue `৳377,400`), Recharts "Revenue by Crop Category" bar chart + Revenue Breakdown panel + Quick Links all render; bars animate in to full size (initial screenshot caught them mid-animation); mobile no overflow, chart renders, drawer works. **Fixed** confusing hint on the Total Users card (`1` buyers vs `2 total accounts on KrishiHaat`) → now reads "Registered buyer accounts". ✅
+- Manage Crops: 11 rows with image, name, truncated description, category, season, Active/Inactive badge and Edit / Deactivate|Activate / Delete actions; Add Crop modal has all fields (name, category select with 6 options, season, image, description, active checkbox) and inline validation ("Crop name is required.", etc.); Edit Crop modal prefilled with Himsagar Mango values; Delete confirm modal warns and confirming a crop used by batches (Himsagar Mango) shows toast "This crop is used by existing batches and cannot be deleted. Make it inactive instead." and the crop remains (400 from API is the expected block). ✅
+- Manage Users: 3 accounts with avatar, name, email, role badge, phone, joined date, verification badge; role filter pills (All/Users/Operators/Admins) filter correctly; Unverify opens a confirmation modal ("Remove operator verification?") with Keep Verified / Unverify Operator (dismissed without mutating). Note: operator row shows farm name next to name (same string as name in current data). ✅
+- All Batches: read-only table of all 16 batches with operator/crop/harvest/sold-total/price/status, status filter pills work (`Cancelled` → 1 row). ✅
+- Transactions: summary cards (Total Valid Revenue `৳377,400`, Valid Payments 12, Shown In Table 14, Shown Valid Amount), status filter pills (`Valid` → 12 rows), table with tranId/valId, buyer, operator, crop/batch, amount, method, status badge and date matches DB records. ✅
+- Role protection: admin opening `/dashboard/user/orders` is redirected to `/dashboard/admin`. ✅
+
+#### ✅ Profile, Navbar dropdown, Logout, 404 & Token flow
+- **404 (`not-found.tsx`)**: desktop & mobile farm-themed "This field hasn't been planted yet" page with Error 404 eyebrow, Back to Home / Browse Harvest Batches links, no broken images or overflow; Back to Home navigates to `/`. ✅
+- **Navbar profile dropdown**: clicking the avatar on `/batches` opens the menu with user name/email, role badge, Dashboard, Profile and Logout; Dashboard link navigates to `/dashboard/user`. ✅
+- **Profile (`/dashboard/profile`)**: user form fields (name, photo URL, phone, district dropdown 64+1 options, address), email disabled/read-only, save button disabled until dirty; saving "Md Najim Uddin QA" shows toast "Profile updated successfully." and updates the dashboard top bar + sidebar live; name restored to "Md Najim Uddin". Operator profile shows the Farm / Group Name field. Mobile no overflow. **Found & fixed** profile identity card visual bug: the avatar and dark name were clipped/overlapping the green banner (`-mt-10` row without stacking context). Reworked the row to `items-start`, gave the avatar `relative z-10 -mt-10` and the name block `pt-1` (`web/src/app/(dashboard)/dashboard/profile/page.tsx`); verified desktop + mobile. ✅
+- **Logout**: dropdown Logout shows toast, clears `krishihaat_jwt_token`, revokes the session and restores Login/Register buttons in the navbar. ✅
+- **Token flow fix** (`web/src/lib/client.ts`, `site-shell.tsx`, `dashboard-shell.tsx`): previously a first protected request could fire without a token (401 then retry) because the token cache was seeded with `null` while the BetterAuth session was loading; meanwhile a naive fix caused logged-out public pages to hit `/api/auth/token` (401). Final behaviour: `syncAuthTokenForUser` runs only after `!isPending` and resets the cache to `undefined` when a signed-in user has no/mismatched token; `getAuthToken` checks the same-origin BetterAuth `/api/auth/get-session` first so logged-out visitors skip the token endpoint. Verified: logged-out `/` and `/batches` only call `get-session` + public `/api/batches` (no 401); fresh-browser logged-in user orders, AI chat and admin overview call `GET /api/auth/token` first then 200 API responses with zero 401s. ✅
+- **Post-QA DB integrity check**: all three accounts still `Md Najim Uddin`; crops 11 (Himsagar Mango present, Black Rice inactive); batch `6b293fc6d1488976f8c14706` open / 15 of 20 kg available; counts user 3, crops 11, batches 16, orders 16, payments 14. Temporary `QA Puppeteer` sessions deleted; Puppeteer harness kept out of project dependencies.
+
+> **QA pass complete** — every public page, auth alias, payment result branch, all three role dashboards, profile, navbar dropdown, logout and 404 were exercised in headless Chrome (desktop 1440×900 + mobile 390×844). Actual UI fixes applied: home mobile hero overflow, favicon, AI Markdown rendering, token-flow 401s, profile card overlap, admin "Total Users" hint.

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -14,12 +15,15 @@ import {
   Phone,
   ShoppingBasket,
   Sprout,
+  Store,
   UserRound,
 } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand";
+import { GoogleIcon } from "@/components/ui/google-icon";
 import { authClient } from "@/lib/auth-client";
 import { cn, safeRedirectPath } from "@/lib/client";
+import { DISTRICT_OPTIONS } from "@/lib/districts";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -28,6 +32,8 @@ interface FieldErrors {
   email?: string;
   phone?: string;
   password?: string;
+  farmName?: string;
+  district?: string;
   address?: string;
 }
 
@@ -70,11 +76,14 @@ export default function SignUpPage() {
     name: "",
     email: "",
     phone: "",
-    address: "",
     password: "",
+    farmName: "",
+    district: "",
+    address: "",
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [nextPath, setNextPath] = useState("/dashboard");
@@ -95,7 +104,9 @@ export default function SignUpPage() {
     }
   }, [isPending, session?.user, nextPath, router]);
 
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (
+    event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     const { name, value } = event.target;
     setFormData((current) => ({
       ...current,
@@ -106,11 +117,20 @@ export default function SignUpPage() {
     }
   };
 
+  const handleRoleChange = (nextRole: SignupRole) => {
+    setRole(nextRole);
+    if (nextRole === "buyer" && fieldErrors.farmName) {
+      setFieldErrors((current) => ({ ...current, farmName: undefined }));
+    }
+  };
+
   const validate = () => {
     const nextErrors: FieldErrors = {};
     const name = formData.name.trim();
     const email = formData.email.trim();
     const phone = formData.phone.trim();
+    const farmName = formData.farmName.trim();
+    const district = formData.district.trim();
     const address = formData.address.trim();
 
     if (!name) {
@@ -132,6 +152,14 @@ export default function SignUpPage() {
       nextErrors.password = passwordError;
     }
 
+    if (role === "farmer" && !farmName) {
+      nextErrors.farmName = "Farm or group name is required.";
+    }
+
+    if (!district) {
+      nextErrors.district = "Please select your district.";
+    }
+
     if (!address) {
       nextErrors.address =
         role === "farmer"
@@ -147,6 +175,7 @@ export default function SignUpPage() {
     event.preventDefault();
     setError("");
 
+    if (loading || googleLoading) return;
     if (!validate()) return;
 
     setLoading(true);
@@ -157,6 +186,8 @@ export default function SignUpPage() {
         password: formData.password,
         role,
         phone: formData.phone.trim(),
+        farmName: role === "farmer" ? formData.farmName.trim() : "",
+        district: formData.district.trim(),
         address: formData.address.trim(),
       });
 
@@ -171,6 +202,27 @@ export default function SignUpPage() {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError("");
+    if (loading || googleLoading) return;
+
+    setGoogleLoading(true);
+    try {
+      const { error: socialError } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: nextPath,
+      });
+
+      if (socialError) {
+        setError(socialError.message || "Unable to start Google sign in.");
+        setGoogleLoading(false);
+      }
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setGoogleLoading(false);
     }
   };
 
@@ -288,7 +340,7 @@ export default function SignUpPage() {
                     key={option.value}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setRole(option.value)}
+                    onClick={() => handleRoleChange(option.value)}
                     className={cn(
                       "rounded-2xl border p-3.5 text-left transition",
                       active
@@ -322,6 +374,22 @@ export default function SignUpPage() {
                   </button>
                 );
               })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={loading || googleLoading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] py-3.5 text-sm font-semibold text-emerald-50 transition hover:border-white/25 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <GoogleIcon className="size-5" />
+              {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+            </button>
+
+            <div className="my-6 flex items-center gap-3 text-[11px] font-semibold tracking-[0.18em] text-emerald-100/35 uppercase">
+              <span className="h-px flex-1 bg-white/10" />
+              or sign up with email
+              <span className="h-px flex-1 bg-white/10" />
             </div>
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -456,6 +524,76 @@ export default function SignUpPage() {
                 </div>
               </div>
 
+              {role === "farmer" && (
+                <div>
+                  <label
+                    htmlFor="signup-farm"
+                    className="mb-2 block text-sm font-medium text-emerald-50/90"
+                  >
+                    Farm / Group Name
+                  </label>
+                  <div className="flex items-center rounded-xl border border-white/10 bg-[#04120b]/70 transition focus-within:border-emerald-400/60 focus-within:ring-4 focus-within:ring-emerald-400/10">
+                    <Store className="ml-4 size-5 shrink-0 text-emerald-400" />
+                    <input
+                      id="signup-farm"
+                      type="text"
+                      name="farmName"
+                      value={formData.farmName}
+                      onChange={handleChange}
+                      placeholder="e.g. Barind Mango Growers"
+                      autoComplete="organization"
+                      aria-invalid={Boolean(fieldErrors.farmName)}
+                      required
+                      className="w-full bg-transparent px-4 py-3.5 text-sm text-white outline-none placeholder:text-emerald-100/25"
+                    />
+                  </div>
+                  {fieldErrors.farmName && (
+                    <p role="alert" className="mt-1.5 text-xs text-red-300">
+                      {fieldErrors.farmName}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="signup-district"
+                  className="mb-2 block text-sm font-medium text-emerald-50/90"
+                >
+                  District
+                </label>
+                <div className="flex items-center rounded-xl border border-white/10 bg-[#04120b]/70 transition focus-within:border-emerald-400/60 focus-within:ring-4 focus-within:ring-emerald-400/10">
+                  <MapPin className="ml-4 size-5 shrink-0 text-emerald-400" />
+                  <select
+                    id="signup-district"
+                    name="district"
+                    value={formData.district}
+                    onChange={handleChange}
+                    aria-invalid={Boolean(fieldErrors.district)}
+                    required
+                    className={cn(
+                      "w-full appearance-none bg-transparent px-4 py-3.5 text-sm outline-none [&>option]:bg-[#082016] [&>option]:text-white",
+                      formData.district
+                        ? "text-white"
+                        : "text-emerald-100/45"
+                    )}
+                  >
+                    <option value="">Select district</option>
+                    {DISTRICT_OPTIONS.map((district) => (
+                      <option key={district} value={district}>
+                        {district}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none mr-4 size-4 shrink-0 text-emerald-100/40" />
+                </div>
+                {fieldErrors.district && (
+                  <p role="alert" className="mt-1.5 text-xs text-red-300">
+                    {fieldErrors.district}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label
                   htmlFor="signup-address"
@@ -500,7 +638,7 @@ export default function SignUpPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || googleLoading}
                 className="group flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 via-green-600 to-green-800 py-3.5 font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:-translate-y-0.5 hover:shadow-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading

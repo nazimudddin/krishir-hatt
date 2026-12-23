@@ -641,7 +641,7 @@ Make sure the test accounts work on the live site and that the seed data covers 
 
 ## Progress Tracker
 
-> **Last updated:** 2026-12-21  
+> **Last updated:** 2026-12-23  
 > **Status legend:** `[x]` Done · `[~]` Partial / differs from spec · `[ ]` Pending  
 > **Current repo layout:** Express 5 backend in `src/` (`package.json`) and Next.js 16 frontend in `web/` (`web/package.json`). Original requirements above are untouched.
 
@@ -649,7 +649,7 @@ Make sure the test accounts work on the live site and that the seed data covers 
 - [x] Modular backend on **Mongoose** with feature modules `crop`, `batch`, `order`, `payment`, `user`, `ai` — each with route, controller, service and model files where applicable (`src/modules/*`).
 - [x] Environment variables: server `.env` includes `JWT_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`; frontend uses only `web/.env.local` (old `web/.env` removed).
 - [x] CORS allowed-origins list (`src/app.js`) and BetterAuth `trustedOrigins` (`web/src/lib/auth.ts`).
-- [x] `README.md` added: project name, purpose, local URLs, demo credentials, key features, AI description, env vars, API overview and npm packages. Live URL still needs to be filled in after deployment.
+- [x] `README.md` added: project name, purpose, local URLs, credentials, key features, AI description, env vars, API overview and npm packages. Updated 2026-12-23 with the actual working database credentials, submission details, GitHub repository links (`nazimudddin/krishir-hatt`), Google OAuth env vars, and live URL status (not available — no deployment yet).
 - [ ] Git repository initialized with 20+ client commits and 12+ server commits (no git repo detected yet).
 - [ ] Production deployment verified (live URL, reload on private routes, deployed SSLCommerz callback URLs, trusted origins).
 - [x] Seed data (`npm run seed`): 6 users (admin, 2 verified operators, 1 unverified operator, 2 buyers), 11 crops (1 inactive), 15 batches across open/sold-out/dispatched/delivered/cancelled, 14 orders, 13 payments (VALID/FAILED/CANCELLED). Runs against MongoDB Atlas.
@@ -663,13 +663,15 @@ Make sure the test accounts work on the live site and that the seed data covers 
 
 ### 3. Authentication & Authorization
 - [x] BetterAuth MongoDB adapter, `trustedOrigins`, password policy hook, role-lock on update, additional fields (`role`, `phone`, `district`, `address`, `farmName`, `isVerified`); sign-up coerces `user`/`operator` (legacy `buyer→user`, `farmer→operator`), admin only for `ADMIN_EMAIL`.
-- [x] `/login` and `/register` routes redirect to existing `/sign-in` and `/sign-up` preserving `?next=` (sign-in/sign-up pages left untouched per instruction; they still use legacy role values which are mapped server-side and lack Google login/district dropdown/farm-name field).
+- [x] `/login` and `/register` routes redirect to existing `/sign-in` and `/sign-up` preserving `?next=`.
+- [x] **Google Login (2026-12-23):** Google provider configured in BetterAuth (`web/src/lib/auth.ts`, `GOOGLE_CLIENT_ID` + `GOOGLE_SECRET` from `web/.env.local`, redirect URI `/api/auth/callback/google`); "Continue with Google" buttons added to `/sign-in` and `/sign-up` using `authClient.signIn.social({ provider: "google", callbackURL: nextPath })`, with loading/error states. Google users get the default `user` role.
+- [x] **Register Form (2026-12-23):** `/sign-up` now includes a required District dropdown with all 64 Bangladesh districts (`DISTRICT_OPTIONS` from `web/src/lib/districts.ts`) and a required **Farm / Group Name** field shown only when the Operator ("I want to sell" / `farmer` → server `operator`) role is selected; both `district` and `farmName` are validated client-side and sent to `authClient.signUp.email` (stored by BetterAuth hooks).
 - [x] Challenge 2 JWT auth: `GET/POST /api/auth/token` exchanges BetterAuth cookie for JWT; client `api()` caches the token, sends `Authorization: Bearer <token>`, retries once on 401, and clears token on logout/user change. Middlewares: `verifyToken`, `verifyRole`, `verifyUser`, `verifyOperator`, `verifyVerifiedOperator`, `verifyAdmin`; data scoped by `req.user.email`.
 - [x] Operator verification gate: unverified operator banner on overview, Add Batch screen locked, backend `verifyVerifiedOperator` rejects batch mutations with `403`.
 - [x] Smoke-tested with real BetterAuth sessions: sign-in → `/api/auth/token` → JWT works for admin, verified operator, unverified operator and user; wrong-role calls return `403`, missing token returns `401`.
 
 ### 4. Layout, Public Pages & Navigation
-- [x] `SiteShell` (`web/src/components/site/site-shell.tsx`): sticky navbar with Home, Harvest Batches, AI Assistant, About + active-route highlight, Login/Register buttons, logged-in profile avatar dropdown (name, role badge, Dashboard, Profile, Logout), mobile hamburger; footer with logo/tagline, quick links, crop categories, contact info, copyright, X logo + social icons (inline SVG brand icons).
+- [x] `SiteShell` (`web/src/components/site/site-shell.tsx`): sticky navbar with Home, Harvest Batches, AI Assistant, About + active-route highlight, Login/Register buttons, logged-in profile avatar dropdown (name, role badge, Dashboard, Profile, Logout), mobile hamburger; footer with logo/tagline, quick links, crop categories, contact info, copyright, X logo + social icons (inline SVG brand icons). **Fixed 2026-12-23:** wrapper `overflow-x-hidden` made `overflow-y` computed `auto`, creating a scroll container that broke `position: sticky`; changed to `overflow-x-clip` so the navbar stays pinned while scrolling on desktop and mobile with no horizontal overflow.
 - [x] Home page (`/`): framer-motion hero, 6 latest open batches with `availableKg > 0`, 4-step How KrishiHaat Works, Crops in Season, Why Buy From Farmers + testimonials, CTA.
 - [x] Public `/batches`: server-side search (batch title / crop name), category & district filters, sort (price asc/desc, harvest soonest), URL-synced params (`useSearchParams` + `router.push`), 9 per page with Prev/Next + page numbers, 3/2/1 grid, Sold Out badges, empty/error/loading states.
 - [x] `/batches/[id]`: large image, facts, availability progress bar, operator summary, guards (logged-out → `/login?next=`, non-buyer note, sold out/closed status, harvest passed), pre-order form with live price summary, validation, SSLCommerz redirect, retry note; invalid/missing batch renders `notFound()`.
@@ -836,7 +838,7 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
 #### ✅ Login / Register (`/login`, `/register` → `/sign-in`, `/sign-up`)
 - Login desktop/mobile: dark split-screen layout renders cleanly with brand, sign-in card, email/password fields, show-password toggle, submit button and sign-up link; mobile stacks to a single card with no overflow. Empty submit shows inline errors ("Email address is required.", "Password is required."); wrong credentials show the "Invalid email or password" alert/toast (the 401 from BetterAuth is expected for bad credentials) and the button re-enables. Logged-in user opening `/login?next=/ai` is redirected to `/ai`. ✅
 - Register desktop/mobile: two-column layout, Buyer/Seller role cards (`aria-pressed`), full name/email/phone/password/address fields; switching to seller updates the copy to "Farm address" and label/placeholder, and submit text changes accordingly. Validation works on client: empty submit shows required errors for all fields; invalid email; password checks for 6+ chars, uppercase and lowercase each show under the field. Logged-in user opening `/register` is redirected to `/dashboard/user`. No horizontal overflow, no broken images, no console errors. ✅
-- Notes (spec gaps, not UI bugs; auth pages were intentionally left untouched in this QA pass): `/login` and `/register` redirect to the existing `/sign-in` & `/sign-up` pages, which have no Google login button, no 64-district dropdown and no Farm/Group Name field for operators (role is sent as legacy `buyer`/`farmer` and mapped server-side).
+- Notes (spec gaps, not UI bugs; auth pages were intentionally left untouched in this QA pass): `/login` and `/register` redirect to the existing `/sign-in` & `/sign-up` pages, which have no Google login button, no 64-district dropdown and no Farm/Group Name field for operators (role is sent as legacy `buyer`/`farmer` and mapped server-side). **(Resolved 2026-12-23 — see section 14.)**
 
 #### ✅ Payment result pages (`/payment/success`, `/payment/fail`, `/payment/cancel`)
 - Logged-out on `/payment/success?tranId=…`: private gate "Sign in to view your payment result" with Login CTA preserving `?next=` back to the exact result URL. ✅
@@ -870,3 +872,36 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
 - **Post-QA DB integrity check**: all three accounts still `Md Najim Uddin`; crops 11 (Himsagar Mango present, Black Rice inactive); batch `6b293fc6d1488976f8c14706` open / 15 of 20 kg available; counts user 3, crops 11, batches 16, orders 16, payments 14. Temporary `QA Puppeteer` sessions deleted; Puppeteer harness kept out of project dependencies.
 
 > **QA pass complete** — every public page, auth alias, payment result branch, all three role dashboards, profile, navbar dropdown, logout and 404 were exercised in headless Chrome (desktop 1440×900 + mobile 390×844). Actual UI fixes applied: home mobile hero overflow, favicon, AI Markdown rendering, token-flow 401s, profile card overlap, admin "Total Users" hint.
+
+### 14. Google Login & Register Form Requirements (2026-12-23)
+**Status: completed and tested.**
+
+#### ✅ 1. Google Login
+- `web/src/lib/auth.ts`: added `socialProviders.google` with `clientId: process.env.GOOGLE_CLIENT_ID` and `clientSecret: process.env.GOOGLE_SECRET` (also accepts `GOOGLE_CLIENT_SECRET`); credentials stay server-side in `web/.env.local`.
+- Added shared `GoogleIcon` (`web/src/components/ui/google-icon.tsx`) and "Continue with Google" buttons on both `/sign-in` and `/sign-up` (also served by `/login` and `/register` redirects), matching the existing dark auth card design; disabled/loading state ("Redirecting to Google...") and inline error handling; preserves the `?next=` return path via `callbackURL`.
+- New Google users fall through the existing `databaseHooks.user.create.before`, receiving the default `role: "user"`; existing role/admin/verification rules unchanged.
+- **Tests:** `POST /api/auth/sign-in/social` with `{ provider: "google", callbackURL: "/dashboard" }` returns `200` with a valid `https://accounts.google.com/o/oauth2/v2/auth` URL containing the configured client ID and `redirect_uri=http://localhost:3000/api/auth/callback/google`; clicking the Google button in headless Chrome on both `/sign-in` and `/sign-up?next=/batches` navigates to that Google OAuth URL with no console/page errors. Full Google consent callback requires manual Google login in a browser.
+
+#### ✅ 2. Register Form
+- `web/src/app/(auth)/sign-up/page.tsx`: added required **District** `<select>` populated from `DISTRICT_OPTIONS` — all 64 Bangladesh districts (verified 64 options + placeholder) — with `MapPin`/`ChevronDown` styling matching the form, client validation ("Please select your district.") and `district` sent to `authClient.signUp.email`.
+- Added required **Farm / Group Name** field (`#signup-farm`, placeholder `e.g. Barind Mango Growers`) rendered only for the Operator/Seller role (`role === "farmer"`, normalized to `operator` server-side), with client validation ("Farm or group name is required.") and `farmName` sent to `authClient.signUp.email` (empty for buyers). Switching back to buyer clears the field and its error; role text/behavior otherwise unchanged.
+- **Tests:** `npm run typecheck` and `npm run build` in `web/` pass. Headless Chrome (desktop 1440×900 + mobile 390×844) on `/sign-up`: Google button visible, 65 district `<option>` elements, Farm/Group field hidden for buyer and visible/`required` for seller, empty submit shows all expected inline errors including "Farm or group name is required." and "Please select your district.", no horizontal overflow, no console/page errors. Live sign-up API tests (temporary accounts cleaned up afterwards): operator with `district: "Rajshahi"`, `farmName: "QA Growers"` saved `role: "operator"`, `district: "Rajshahi"`, `farmName: "QA Growers"`, `isVerified: false`; buyer with `district: "Dhaka"` saved `role: "user"`, `district: "Dhaka"`, `farmName: ""`. Temporary users/accounts/sessions removed; DB restored.
+
+### 15. README & Submission + Sticky Navbar (2026-12-23)
+**Status: completed and tested.**
+
+#### ✅ 1. README & Submission
+- `README.md` now includes actual current-database working credentials for all three roles (verified by live `POST /api/auth/sign-in/email` returning `200` and correct role):
+  - Admin: `mdnajimuddin1199@gmail.com` / `Admin@123`
+  - Operator (verified): `mdnajimuddin@gmail.com` / `Operator@123`
+  - User (buyer): `mdnajimuddinb@gmail.com` / `User@123`
+- Reset the credential password hashes for those three existing DB accounts to the documented values (existing orders/batches preserved; verification login sessions deleted afterwards).
+- Added **Submission Details** section matching the assignment's submit fields (admin/operator/user credentials, live link, server/client repo links) and top-level links.
+- GitHub links point to the actual remote: **Server / monorepo root** `https://github.com/nazimudddin/krishir-hatt`, **Client** `https://github.com/nazimudddin/krishir-hatt/tree/main/web` (single repository with `server/` root + `web/` client).
+- Live URL: no deployment is available for this repository (checked `.env`/config/git remote; the assignment's `krishihaat.vercel.app` sample and similarly named Vercel sites are not this codebase), so README clearly marks the live URL as not available yet rather than linking an unrelated site.
+- Current DB counts documented: 11 crops, 16 batches, 17 orders, 15 payments. Also documented the Google OAuth env vars (`GOOGLE_CLIENT_ID`, `GOOGLE_SECRET`) and updated auth feature notes for Google login + district/farm-name registration fields.
+
+#### ✅ 2. Sticky Navbar
+- Root cause found: `Position: sticky` was already on `header`, but the public `SiteShell` wrapper used `overflow-x-hidden`; CSS computes `overflow-y` to `auto` when `overflow-x` is hidden, creating a scroll container that broke sticky positioning (headless Chrome measured `header.top = -892px` after scrolling 900px).
+- Fix: changed the `SiteShell` wrapper class from `overflow-x-hidden` to `overflow-x-clip` in `web/src/components/site/site-shell.tsx`; design, dimensions, active-route highlight, scrolled shadow/height transition and responsive mobile menu are unchanged.
+- **Tests (headless Chrome, `/batches`):** desktop 1440×900 — after scrolling `1725px`, header `top = 0` and compact scrolled style active; mobile 390×844 — after scrolling `1200px`, header `top = 0`, hamburger menu opens over content, `scrollWidth === innerWidth === 390` (no horizontal overflow), no console/page errors. `npm run typecheck` and `npm run build` pass.

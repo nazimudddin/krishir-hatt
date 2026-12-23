@@ -540,7 +540,7 @@ export function Footer() {
 
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-ivory">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-ivory">
       <Navbar />
       <main className="flex-1">{children}</main>
       <Footer />

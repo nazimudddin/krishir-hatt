@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { BrandLogo } from "@/components/brand";
+import { GoogleIcon } from "@/components/ui/google-icon";
 import { authClient } from "@/lib/auth-client";
 import { safeRedirectPath } from "@/lib/client";
 
@@ -47,6 +48,7 @@ export default function SignInPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{
     email?: string;
@@ -88,6 +90,7 @@ export default function SignInPage() {
     event.preventDefault();
     setError("");
 
+    if (loading || googleLoading) return;
     if (!validate()) return;
 
     setLoading(true);
@@ -108,6 +111,27 @@ export default function SignInPage() {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError("");
+    if (loading || googleLoading) return;
+
+    setGoogleLoading(true);
+    try {
+      const { error: socialError } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: nextPath,
+      });
+
+      if (socialError) {
+        setError(socialError.message || "Unable to start Google sign in.");
+        setGoogleLoading(false);
+      }
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setGoogleLoading(false);
     }
   };
 
@@ -192,6 +216,22 @@ export default function SignInPage() {
               <p className="mt-3 text-sm leading-6 text-emerald-100/55">
                 Welcome back! Enter your details to continue to your dashboard.
               </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={loading || googleLoading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] py-3.5 text-sm font-semibold text-emerald-50 transition hover:border-white/25 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <GoogleIcon className="size-5" />
+              {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+            </button>
+
+            <div className="my-6 flex items-center gap-3 text-[11px] font-semibold tracking-[0.18em] text-emerald-100/35 uppercase">
+              <span className="h-px flex-1 bg-white/10" />
+              or continue with email
+              <span className="h-px flex-1 bg-white/10" />
             </div>
 
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
@@ -287,7 +327,7 @@ export default function SignInPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || googleLoading}
                 className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-emerald-500 via-green-600 to-green-800 py-3.5 font-semibold text-white shadow-lg shadow-emerald-950/50 transition hover:-translate-y-0.5 hover:shadow-emerald-900/40 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? "Signing in..." : "Sign in"}

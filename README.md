@@ -1,23 +1,23 @@
 # KrishiHaat — Farm-to-Home Harvest Pre-Order Platform
 
+## Project Overview
+
 KrishiHaat is a full-stack, role-based harvest pre-order platform where verified farmer groups (Operators) sell an upcoming harvest directly to city buyers before it is picked. An Operator posts a **Harvest Batch** (e.g. *"Rajshahi Himsagar Mango, early harvest — 2,000 kg, harvest on 10 June, ৳120/kg"*), buyers pre-order the kilograms they want and pay online with **SSLCommerz (sandbox)**, and the Admin manages master crops, verifies operators and monitors platform analytics. A Gemini-powered **Harvest Assistant** helps buyers find suitable open batches and helps operators write batch descriptions.
 
 - **Purpose:** Remove the 3–4 middlemen between Bangladeshi farmers and city buyers. Farmers know demand before harvest and get paid early; buyers get traceable, fresh produce at a fair price.
-- **Live URL:** _Not deployed yet — add the production URL here after deploying `server/` (Express) and `web/` (Next.js)._
 - **Local URLs:** Frontend `http://localhost:3000` · Backend API `http://localhost:5000`
 
-## Demo Accounts (after `npm run seed`)
+## Test Credentials (Current Database — Working)
+
+These accounts exist in the current MongoDB database and were verified to sign in successfully:
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | `admin@krishihaat.com` | `Admin@123` |
-| Operator (verified) | `operator1@krishihaat.com` | `Operator@123` |
-| Operator (verified) | `operator2@krishihaat.com` | `Operator@123` |
-| Operator (unverified — to test verification flow) | `operator3@krishihaat.com` | `Operator@123` |
-| User (buyer) | `user@krishihaat.com` | `User@123` |
-| User (buyer) | `buyer2@krishihaat.com` | `User@123` |
+| Admin | `mdnajimuddin1199@gmail.com` | `Admin@123` |
+| Operator (verified) | `mdnajimuddin@gmail.com` | `Operator@123` |
+| User (buyer) | `mdnajimuddinb@gmail.com` | `User@123` |
 
-Seed data covers 11 crops (1 inactive), 15 batches (open, sold out, dispatched, delivered, cancelled), 14 orders and 13 payment records (VALID / FAILED / CANCELLED) built with MongoDB aggregation-friendly fields.
+Current database data: 11 crops (1 inactive), 16 batches (open, sold out, dispatched, delivered, cancelled), 17 orders and 15 payment records (VALID / FAILED / CANCELLED) built with MongoDB aggregation-friendly fields. A fresh `npm run seed` also creates demo accounts with `@krishihaat.com` emails (`admin@krishihaat.com`, `operator1@krishihaat.com`, `operator2@krishihaat.com`, `operator3@krishihaat.com`, `user@krishihaat.com`, `buyer2@krishihaat.com`); the table above lists the actual working accounts in the current database.
 
 ## Tech Stack
 
@@ -25,7 +25,7 @@ Seed data covers 11 crops (1 inactive), 15 batches (open, sold out, dispatched, 
 | --- | --- |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, framer-motion, Recharts, sonner, lucide-react |
 | Backend | Node.js, Express 5, Mongoose 9, MongoDB Atlas, jsonwebtoken (JWT) |
-| Auth | BetterAuth (MongoDB adapter, email/password) on Next.js + JWT Bearer tokens (role-based) on Express |
+| Auth | BetterAuth (MongoDB adapter, email/password + Google OAuth) on Next.js + JWT Bearer tokens (role-based) on Express |
 | Payment | SSLCommerz sandbox (`sslcommerz-lts`) |
 | AI | Google Gemini REST API (`GEMINI_API_KEY` on the server only) |
 
@@ -62,7 +62,7 @@ Seed data covers 11 crops (1 inactive), 15 batches (open, sold out, dispatched, 
 - Sticky responsive navbar with active-route highlight, profile dropdown (name, role badge, dashboard link, logout), footer with quick links, categories, contact info and X logo.
 
 ### Authentication & Roles
-- BetterAuth email/password with password policy (≥6 chars, uppercase + lowercase) and additional fields `role`, `phone`, `district`, `address`, `farmName`, `isVerified`.
+- BetterAuth email/password with password policy (≥6 chars, uppercase + lowercase), **Continue with Google** login on `/sign-in` and `/sign-up`, and additional fields `role`, `phone`, `district`, `address`, `farmName`, `isVerified`. Registration includes a required 64-district dropdown and a required Farm/Group Name for operators.
 - Roles: `user` (buyer), `operator` (farmer group), `admin`. `/login` and `/register` redirect routes preserve `?next=`.
 - **Challenge 2 — JWT RBAC:** `GET /api/auth/token` exchanges the BetterAuth session cookie for a signed JWT; the client sends `Authorization: Bearer <token>` on every protected request and refreshes once on `401`. Express middlewares: `verifyToken`, `verifyRole`, `verifyUser`, `verifyOperator`, `verifyVerifiedOperator`, `verifyAdmin`. No/invalid token → `401`, wrong role → `403`. All data is scoped by `req.user.email`.
 - Dashboard routes are guarded; logged-out users are sent to sign in with `?next=`, wrong-role access shows **Forbidden** and redirects to the user's own dashboard.
@@ -177,6 +177,8 @@ NEXT_PUBLIC_API_URL=http://localhost:5000
 FRONTEND_URL=http://localhost:3000
 ADMIN_EMAIL=admin@krishihaat.com
 TRUSTED_ORIGINS=
+GOOGLE_CLIENT_ID=<Google OAuth client id>
+GOOGLE_SECRET=<Google OAuth client secret>
 MONGODB_URI=<MongoDB Atlas connection string>
 DB_NAME=krishi-haat
 ```

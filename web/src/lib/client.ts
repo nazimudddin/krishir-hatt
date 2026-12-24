@@ -380,7 +380,10 @@ export async function getAuthToken(forceRefresh = false): Promise<string | null>
         }
       }
 
-      const response = await fetch(`${API_URL}/api/auth/token`, {
+      // Use the same-origin Next.js proxy so the BetterAuth session cookie
+      // (scoped to the frontend origin) reaches the Express token endpoint
+      // even when the API is deployed on a different origin.
+      const response = await fetch("/api/auth/token", {
         method: "GET",
         credentials: "include",
       });

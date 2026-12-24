@@ -930,3 +930,29 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
 - `npm run typecheck` and `npm run build` in `web/` pass.
 - Connection-manager test (temporary script, cleaned up): invalid `MONGODB_URI` fails without poisoning the cache; next call with the real URI connects and pings; subsequent calls return the same cached client; after closing the client it reconnects and pings successfully with the same shared instance.
 - Production Next server test (`next start -p 3100`): `GET /api/auth/get-session` `200`; `POST /api/auth/sign-in/social` with Google returned `200` and a valid `https://accounts.google.com/...` URL on two consecutive requests; home page `200`. The 2 verification records inserted by the test requests were removed afterwards; no secrets logged.
+
+### 17. Production JWT Token Exchange Fix for Vercel (2026-12-24)
+**Status: completed and tested.**
+
+#### Root cause
+- BetterAuth stores its session cookie on the deployed frontend origin (Vercel). `web/src/lib/client.ts` requested the JWT directly from `${API_URL}/api/auth/token` with `credentials: "include"`, but `API_URL` is the separate Express backend origin. Browsers never send the frontend-scoped BetterAuth cookie to that cross-origin backend, so `req.headers.cookie` was empty on Express, `/api/auth/token` returned `401`, no Bearer token was attached to API calls, and authenticated routes such as `GET /api/admin/users` returned `401 Unauthorized`.
+- Locally this was masked because `localhost:3000` and `localhost:5000` share the same host cookie jar (cookies are not port-scoped); on Vercel's separate origins the cookie is not sent.
+- The BetterAuth session itself was healthy (`get-session` returned the admin user), which is why the role-based sidebar appeared while API requests failed.
+
+#### Fix
+- Added `web/src/app/api/auth/token/route.ts` — a same-origin handoff on the frontend origin:
+  - Exposes `GET`/`POST /api/auth/token` (`dynamic = "force-dynamic"`).
+  - Requires the incoming frontend cookie header, forwards it server-side to `${NEXT_PUBLIC_API_URL}/api/auth/token` with `cache: "no-store"` and a 15s timeout, and returns the Express status/JSON unchanged. No tokens or secrets are logged.
+  - The static `token` route resolves ahead of BetterAuth's `[...all]` catch-all.
+- Updated `web/src/lib/client.ts` — `getAuthToken()` now calls the same-origin `/api/auth/token` proxy instead of the cross-origin API URL. The JWT is still stored/cached and sent as `Authorization: Bearer <token>` on protected API requests; Express's existing `/api/auth/token`, JWT signing, `verifyToken` and role middleware remain unchanged.
+- No unrelated features, auth pages, backend middleware, or env files were changed.
+
+#### Tests
+- `npm run typecheck` and `npm run build` in `web/` pass; `/api/auth/token` is listed as a dynamic route alongside `/api/auth/[...all]`.
+- Live integration test against Next (`:3000`) + Express (`:5000`) + MongoDB Atlas using a temporary BetterAuth account promoted to `admin`:
+  - `POST /api/auth/sign-in/email` → `200` (admin role).
+  - `GET /api/auth/token` without cookie → `401`.
+  - `GET /api/auth/token` with BetterAuth cookie through the Next proxy → `200` with JWT.
+  - `GET http://localhost:5000/api/admin/users` with `Authorization: Bearer <jwt>` → `200` with users array.
+  - Same admin endpoint without token → `401`; admin token on `/api/operator/stats` → `403`.
+  - `POST /api/auth/sign-out` → `200`; temporary user/account/session records cleaned up and DB counts verified unchanged; tokens/cookies/secrets not logged.

@@ -905,3 +905,28 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
 - Root cause found: `Position: sticky` was already on `header`, but the public `SiteShell` wrapper used `overflow-x-hidden`; CSS computes `overflow-y` to `auto` when `overflow-x` is hidden, creating a scroll container that broke sticky positioning (headless Chrome measured `header.top = -892px` after scrolling 900px).
 - Fix: changed the `SiteShell` wrapper class from `overflow-x-hidden` to `overflow-x-clip` in `web/src/components/site/site-shell.tsx`; design, dimensions, active-route highlight, scrolled shadow/height transition and responsive mobile menu are unchanged.
 - **Tests (headless Chrome, `/batches`):** desktop 1440×900 — after scrolling `1725px`, header `top = 0` and compact scrolled style active; mobile 390×844 — after scrolling `1200px`, header `top = 0`, hamburger menu opens over content, `scrollWidth === innerWidth === 390` (no horizontal overflow), no console/page errors. `npm run typecheck` and `npm run build` pass.
+
+### 16. MongoDB Connection Lifecycle Fix for Vercel Google Login (2026-12-24)
+**Status: completed and tested.**
+
+#### Root cause
+- `web/src/lib/auth.ts` created a bare `new MongoClient(MONGODB_URI)` at module scope, passed the derived `db`/`client` to `mongodbAdapter`, and never explicitly connected or cached the connection on `globalThis`.
+- The MongoDB Node driver auto-connects lazily on the first operation. If that initial connection attempt fails (e.g. serverless cold-start network blip on Vercel), the driver closes the topology inside `_connect()` but leaves the closed topology object attached to the client. Later operations (such as BetterAuth creating a verification record during Google OAuth) see the closed topology and throw `MongoTopologyClosedError: Topology is closed`, poisoning that warm serverless instance for all subsequent requests.
+- BetterAuth's adapter also held the original `db`/`client` pair for the lifetime of the module, so a replaced/reconnected client would not have been picked up.
+- No premature `client.close()` or `mongoose.disconnect()` exists in the web auth path; the Express server only closes its own Mongoose connection on shutdown.
+
+#### Fix
+- Added `web/src/lib/mongodb.ts` — a shared serverless-safe MongoDB connection manager:
+  - Caches a single connected `MongoClient` promise on `globalThis` (`__krishiHaatMongo`) so invocations reuse the same connection pool.
+  - Explicitly awaits `client.connect()` and uses `appName: "krishi-haat-web"`, `maxPoolSize: 10`, `serverSelectionTimeoutMS: 10000`.
+  - On a failed initial connection, closes that failed client and clears the cached promise so the next request creates a fresh client instead of reusing a closed topology.
+  - On later calls, `await client.connect()` is a no-op while connected and re-establishes the topology if the cached client was closed; a reconnect failure clears the cache for a fresh retry.
+  - The shared client is never closed after an individual request.
+- Updated `web/src/lib/auth.ts` — BetterAuth config moved into a `createAuth(client, db)` factory; exported `getAuth()` returns a cached `Auth` instance bound to the current live shared client, replacing it if the connection manager had to recreate the client. `validatePasswordPolicy` and all hooks/additional fields/social providers unchanged.
+- Updated `web/src/app/api/auth/[...all]/route.ts` — `GET`/`POST` handlers now `await getAuth()` before delegating to `toNextJsHandler(auth)`, ensuring MongoDB is connected before BetterAuth handles OAuth/email requests.
+- Updated `web/src/lib/auth-client.ts` — uses the exported `Auth` type for `inferAdditionalFields<Auth>()` (type-only change; client behavior unchanged).
+
+#### Tests
+- `npm run typecheck` and `npm run build` in `web/` pass.
+- Connection-manager test (temporary script, cleaned up): invalid `MONGODB_URI` fails without poisoning the cache; next call with the real URI connects and pings; subsequent calls return the same cached client; after closing the client it reconnects and pings successfully with the same shared instance.
+- Production Next server test (`next start -p 3100`): `GET /api/auth/get-session` `200`; `POST /api/auth/sign-in/social` with Google returned `200` and a valid `https://accounts.google.com/...` URL on two consecutive requests; home page `200`. The 2 verification records inserted by the test requests were removed afterwards; no secrets logged.

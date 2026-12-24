@@ -1,10 +1,11 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { MongoClient, ObjectId } from "mongodb";
+import type { Db, MongoClient } from "mongodb";
+import { ObjectId } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { getMongoClient } from "./mongodb";
 
-const client = new MongoClient(process.env.MONGODB_URI!);
-const db = client.db(process.env.DB_NAME || "krishi-haat");
+const DB_NAME = process.env.DB_NAME || "krishi-haat";
 
 const allowedSignupRoles = new Set(["user", "operator", "buyer", "farmer"]);
 
@@ -47,7 +48,8 @@ export const validatePasswordPolicy = (password: string): string | null => {
   return null;
 };
 
-export const auth = betterAuth({
+const createAuth = (client: MongoClient, db: Db) =>
+  betterAuth({
   database: mongodbAdapter(db, {
     client,
   }),
@@ -256,3 +258,32 @@ export const auth = betterAuth({
     },
   },
 });
+
+export type Auth = ReturnType<typeof createAuth>;
+
+type AuthGlobal = typeof globalThis & {
+  __krishiHaatAuth?: {
+    client: MongoClient;
+    auth: Auth;
+  };
+};
+
+const globalForAuth = globalThis as AuthGlobal;
+
+/**
+ * Returns a BetterAuth instance bound to the current shared MongoDB client.
+ * If the connection had to be recreated after a failure, the old instance
+ * (and its adapter's closed client) is replaced with a fresh one.
+ */
+export const getAuth = async (): Promise<Auth> => {
+  const client = await getMongoClient();
+  const cached = globalForAuth.__krishiHaatAuth;
+  if (cached && cached.client === client) {
+    return cached.auth;
+  }
+
+  const db = client.db(DB_NAME);
+  const auth = createAuth(client, db);
+  globalForAuth.__krishiHaatAuth = { client, auth };
+  return auth;
+};

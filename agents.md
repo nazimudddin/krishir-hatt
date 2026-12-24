@@ -980,3 +980,29 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
   - Sign-out → `200`; temporary user/account/session records cleaned up and DB baseline verified (no QA users left).
 - Offline-callback proof: with `FRONTEND_URL` overridden to an unreachable host, `getSessionUser` still resolved the valid BetterAuth session directly from the cookie + MongoDB and rejected an invalid cookie. Confirms token exchange no longer depends on Express being able to reach the frontend URL.
 - Existing local backend/Next servers picked up the change and returned `200`; no tokens, cookies, or secrets were logged.
+
+### 19. Production BetterAuth Secure Cookie Fix for Vercel (2026-12-24)
+**Status: completed and tested.**
+
+#### Root cause
+- Express `getServerAuth()` built its BetterAuth `baseURL` from `server/.env` `BETTER_AUTH_URL=http://localhost:3000`. BetterAuth derives its cookie security from that URL, so the Express server expected `better-auth.session_token`.
+- The deployed HTTPS Vercel frontend sends `__Secure-better-auth.session_token`. The cookie-name mismatch made Express treat every production BetterAuth session as missing, so `/api/auth/token` returned `401 {"success":false,"message":"Please login first."}` and protected APIs failed with `"Unauthorized. Please login first."`.
+- Localhost hid the bug because both sides used HTTP and the non-secure cookie name.
+- `getSessionUser()` also caught every error and returned `null`, turning configuration/database failures into a misleading `401 Please login first.`
+
+#### Fix
+- `src/middlewares/auth.middleware.js`:
+  - Added `resolveBetterAuthConfig()`: in production it prefers a public HTTPS `BETTER_AUTH_URL`/`FRONTEND_URL` origin and always enables `advanced.useSecureCookies`, matching the Vercel HTTPS frontend. In development it keeps non-secure HTTP cookies for localhost. A stale localhost `BETTER_AUTH_URL` in production logs a warning but still uses secure cookies.
+  - `getServerAuth()` now passes `advanced: { useSecureCookies }` to BetterAuth, validates that MongoDB and `BETTER_AUTH_SECRET` are configured (throwing `AuthConfigurationError` otherwise), uses the same trimmed `DB_NAME` default (`krishi-haat`) as the Mongoose connection, and keys the cached instance by client + baseURL + secure-cookie mode.
+  - `getSessionUser()` no longer swallows errors. Missing/invalid sessions still resolve to `null` (401), while configuration errors throw and other verification failures are logged (name/message only, no cookies or secrets) and propagated instead of being converted to `null`.
+- `README.md`: documented the production BetterAuth env checklist (public HTTPS `BETTER_AUTH_URL` on both deployments, identical `BETTER_AUTH_SECRET`, same `MONGODB_URI`/`DB_NAME`, secure cookie behavior).
+
+#### Configuration consistency check
+- `BETTER_AUTH_SECRET` is identical in `server/.env` and `web/.env.local`.
+- `MONGODB_URI` is identical in both env files; `DB_NAME=krishi-haat` in both, matching backend `config/db.js`, frontend `lib/mongodb.ts` and Express `getServerAuth`.
+
+#### Tests
+- `node --check src/middlewares/auth.middleware.js` passes.
+- Config resolution checks: dev localhost → `useSecureCookies: false`; production HTTPS origin → `useSecureCookies: true`; production stale localhost with public `FRONTEND_URL` → uses public HTTPS origin + secure cookies; production with only localhost values → warns and still uses secure cookies.
+- Temporary BetterAuth account test (cleaned up afterwards): localhost dev cookie verified through `getSessionUser`; production mode accepted the same session token under `__Secure-better-auth.session_token`, rejected it under the non-secure cookie name, and still accepted it with a stale production localhost `BETTER_AUTH_URL`; missing `BETTER_AUTH_SECRET` threw `AuthConfigurationError` instead of returning `null`.
+- Invalid cookie returns `null`; no secrets, cookies, or tokens logged.

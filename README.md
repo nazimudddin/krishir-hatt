@@ -185,6 +185,12 @@ DB_NAME=krishi-haat
 
 For production, set `FRONTEND_URL`, `SERVER_URL`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_API_URL`, `CORS_ORIGINS`, `TRUSTED_ORIGINS` to the deployed domains so SSLCommerz callbacks point at the live server and BetterAuth trusts the live client origin.
 
+**Production BetterAuth checklist (frontend on Vercel + Express API):**
+- `BETTER_AUTH_URL` on both the API server and the Vercel frontend must be the public HTTPS frontend origin (for example `https://your-app.vercel.app`), not `http://localhost:3000`.
+- `BETTER_AUTH_SECRET` must be the exact same value on both deployments.
+- `MONGODB_URI` and `DB_NAME` (`krishi-haat`) must point to the same database on both deployments.
+- In production the Express server enables BetterAuth secure cookies (`__Secure-better-auth.session_token`) to match the HTTPS Vercel frontend; local development keeps non-secure `better-auth.session_token` cookies. A stale localhost `BETTER_AUTH_URL` no longer forces the wrong cookie name, but it should still be corrected.
+
 ## Getting Started
 
 ```bash

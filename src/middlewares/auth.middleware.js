@@ -9,6 +9,68 @@ import { createHttpError, normalizeRoleName, publicUser } from "../utils/helpers
 const JWT_SECRET =
   process.env.JWT_SECRET || "krishihaat-dev-jwt-secret-change-in-production";
 
+const DB_NAME = (process.env.DB_NAME || "krishi-haat").trim() || "krishi-haat";
+const DEFAULT_DEV_FRONTEND_URL = "http://localhost:3000";
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
+
+/** Thrown when server-side auth cannot be configured safely. */
+export class AuthConfigurationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "AuthConfigurationError";
+    this.statusCode = 500;
+  }
+}
+
+const normalizeOrigin = (value) => String(value || "").trim().replace(/\/+$/, "");
+
+const isLocalOrigin = (value) => {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase();
+    return LOCAL_HOSTNAMES.has(hostname) || hostname.startsWith("127.");
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Resolve the BetterAuth origin and cookie security mode.
+ *
+ * BetterAuth names the session cookie with a `__Secure-` prefix whenever
+ * secure cookies are enabled, and the HTTPS Vercel frontend does exactly that
+ * in production. The Express server must agree with it, so production always
+ * enables secure cookies even if BETTER_AUTH_URL is still a stale localhost
+ * value. Local development keeps normal HTTP cookies.
+ */
+export const resolveBetterAuthConfig = () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const configuredOrigins = [
+    normalizeOrigin(process.env.BETTER_AUTH_URL),
+    normalizeOrigin(process.env.FRONTEND_URL),
+  ].filter(Boolean);
+
+  let baseURL = configuredOrigins[0] || DEFAULT_DEV_FRONTEND_URL;
+
+  if (isProduction) {
+    const publicHttpsOrigin = configuredOrigins.find(
+      (origin) => origin.startsWith("https://") && !isLocalOrigin(origin)
+    );
+
+    if (publicHttpsOrigin) {
+      baseURL = publicHttpsOrigin;
+    } else {
+      console.warn(
+        "[auth] BETTER_AUTH_URL/FRONTEND_URL is not a public HTTPS origin in production. Set BETTER_AUTH_URL to the deployed frontend origin. Using secure cookies to match the HTTPS frontend."
+      );
+    }
+  }
+
+  return {
+    baseURL,
+    useSecureCookies: isProduction || baseURL.startsWith("https://"),
+  };
+};
+
 /** Sign a JWT carrying the user's email (used to look up the live user). */
 export const signToken = (user) =>
   jwt.sign(
@@ -27,26 +89,47 @@ export const signToken = (user) =>
  * shared database instead of calling back to the frontend over HTTP.
  */
 const getServerAuth = () => {
-  const client = mongoose.connection.getClient();
+  const client = mongoose.connection.getClient?.();
+  if (!client) {
+    throw new AuthConfigurationError(
+      "MongoDB connection is not ready for authentication."
+    );
+  }
+
+  const secret = String(process.env.BETTER_AUTH_SECRET || "").trim();
+  if (!secret) {
+    throw new AuthConfigurationError(
+      "BETTER_AUTH_SECRET is not configured on the server."
+    );
+  }
+
+  const { baseURL, useSecureCookies } = resolveBetterAuthConfig();
+
   const cached = globalThis.__krishiHaatExpressAuth;
-  if (cached && cached.client === client) {
+  if (
+    cached &&
+    cached.client === client &&
+    cached.baseURL === baseURL &&
+    cached.useSecureCookies === useSecureCookies
+  ) {
     return cached.auth;
   }
 
-  const db = client.db(process.env.DB_NAME || "krishi-haat");
-  const baseURL = (
-    process.env.BETTER_AUTH_URL ||
-    process.env.FRONTEND_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+  const db = client.db(DB_NAME);
 
   const auth = betterAuth({
-    secret: process.env.BETTER_AUTH_SECRET,
+    secret,
     baseURL,
+    advanced: { useSecureCookies },
     database: mongodbAdapter(db, { client }),
   });
 
-  globalThis.__krishiHaatExpressAuth = { client, auth };
+  globalThis.__krishiHaatExpressAuth = {
+    client,
+    auth,
+    baseURL,
+    useSecureCookies,
+  };
   return auth;
 };
 
@@ -54,19 +137,27 @@ const getServerAuth = () => {
  * Resolve the BetterAuth session user for the incoming cookie.
  * Verification happens locally (signed cookie + session collection in MongoDB),
  * so it does not depend on the backend being able to reach FRONTEND_URL.
+ * Invalid or missing sessions resolve to null; configuration/verification
+ * failures are thrown so they are not reported as "Please login first."
  */
 export const getSessionUser = async (req) => {
-  const cookie = req.headers.cookie;
+  const cookie = req?.headers?.cookie;
   if (!cookie) return null;
 
+  const auth = getServerAuth();
+
   try {
-    const auth = getServerAuth();
     const session = await auth.api.getSession({
       headers: new Headers({ cookie }),
     });
     return session?.user || null;
-  } catch {
-    return null;
+  } catch (error) {
+    console.error(
+      "[auth] Failed to resolve BetterAuth session:",
+      error?.name || "Error",
+      error?.message || "Unknown error"
+    );
+    throw error;
   }
 };
 

@@ -956,3 +956,27 @@ Harness: headless Chrome via `puppeteer-core` (installed in the temp dir, not in
   - `GET http://localhost:5000/api/admin/users` with `Authorization: Bearer <jwt>` → `200` with users array.
   - Same admin endpoint without token → `401`; admin token on `/api/operator/stats` → `403`.
   - `POST /api/auth/sign-out` → `200`; temporary user/account/session records cleaned up and DB counts verified unchanged; tokens/cookies/secrets not logged.
+
+### 18. Production JWT Exchange Root Cause: Direct Server-Side BetterAuth Verification (2026-12-24)
+**Status: completed and tested. Supersedes the token-exchange path in section 17.**
+
+#### Root cause
+- Section 17 fixed browser → backend cookie delivery with the same-origin Next proxy, but Express `issueToken` still validated the session by making a server-to-server `GET ${FRONTEND_URL}/api/auth/get-session` request with the forwarded cookie.
+- In production that callback is fragile: it depends on the backend's `FRONTEND_URL` matching the deployed Vercel domain/protocol and being reachable without redirects or deployment protection stripping the forwarded cookie. Any failure or missing-user response was mapped to `401 {"success":false,"message":"Please login first."}`, even though the browser's own `get-session` on the Vercel origin returned the valid admin session. That is why the admin login/sidebar worked while `GET /api/admin/users` and other protected APIs returned 401.
+- The local environment masked the loopback failure because `FRONTEND_URL=http://localhost:3000` was directly reachable with the cookie intact.
+
+#### Fix
+- `src/middlewares/auth.middleware.js`: `getSessionUser` now verifies the BetterAuth cookie locally using a cached server-side `betterAuth` instance (`better-auth` + `better-auth/adapters/mongodb`) bound to the existing Mongoose `MongoClient`, the shared database (`DB_NAME`), the shared `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`/`FRONTEND_URL` as `baseURL`. No HTTP callback to the frontend and no secrets/tokens logged.
+- `src/modules/user/user.controller.js`: `issueToken` now delegates session resolution to `getSessionUser(req)`, then looks up the live user by email and signs the JWT exactly as before. Status codes/messages and response shape are unchanged.
+- The same-origin Next `/api/auth/token` proxy, client JWT caching/`Authorization: Bearer` handling, and Express `verifyToken`/role middlewares are unchanged. No unrelated backend or frontend features were modified.
+
+#### Tests
+- End-to-end local HTTP test (Next production server on `:3000` + Express on `:5000` + MongoDB Atlas) with a temporary BetterAuth account promoted to `admin`:
+  - Sign-up/sign-in → `200` with admin role.
+  - `GET /api/auth/token` via the Next same-origin proxy with the session cookie → `200` with JWT.
+  - Invalid cookie → `401` with `"Please login first."`.
+  - `GET :5000/api/admin/users` with `Authorization: Bearer <jwt>` → `200` with users array.
+  - Admin endpoint without token → `401`; admin token on `/api/operator/stats` → `403`.
+  - Sign-out → `200`; temporary user/account/session records cleaned up and DB baseline verified (no QA users left).
+- Offline-callback proof: with `FRONTEND_URL` overridden to an unreachable host, `getSessionUser` still resolved the valid BetterAuth session directly from the cookie + MongoDB and rejected an invalid cookie. Confirms token exchange no longer depends on Express being able to reach the frontend URL.
+- Existing local backend/Next servers picked up the change and returned `200`; no tokens, cookies, or secrets were logged.

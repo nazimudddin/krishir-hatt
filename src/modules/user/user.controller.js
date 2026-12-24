@@ -1,30 +1,11 @@
 import { asyncHandler, normalizeRoleName, publicUser } from "../../utils/helpers.js";
 import { User } from "./user.model.js";
-import { signToken } from "../../middlewares/auth.middleware.js";
+import { getSessionUser, signToken } from "../../middlewares/auth.middleware.js";
 import * as userService from "./user.service.js";
 
 /** GET /api/auth/token - exchange the BetterAuth session cookie for a JWT. */
 export const issueToken = asyncHandler(async (req, res) => {
-  const cookie = req.headers.cookie;
-  if (!cookie) {
-    return res.status(401).json({ success: false, message: "Please login first." });
-  }
-
-  const frontendUrl = (
-    process.env.FRONTEND_URL || "http://localhost:3000"
-  ).replace(/\/$/, "");
-
-  const response = await fetch(`${frontendUrl}/api/auth/get-session`, {
-    headers: { cookie },
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!response.ok) {
-    return res.status(401).json({ success: false, message: "Please login first." });
-  }
-
-  const sessionData = await response.json().catch(() => null);
-  const sessionUser = sessionData?.user;
+  const sessionUser = await getSessionUser(req);
   const email = String(sessionUser?.email || "").toLowerCase();
 
   if (!email) {

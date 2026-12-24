@@ -1,4 +1,7 @@
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
+import { betterAuth } from "better-auth";
+import { mongodbAdapter } from "better-auth/adapters/mongodb";
 
 import { User } from "../modules/user/user.model.js";
 import { createHttpError, normalizeRoleName, publicUser } from "../utils/helpers.js";
@@ -19,25 +22,52 @@ export const signToken = (user) =>
   );
 
 /**
- * Ask BetterAuth (running inside Next.js) who owns the incoming cookie.
- * Used only by GET /api/auth/token to exchange a BetterAuth session for a JWT.
+ * Server-side BetterAuth instance bound to the existing Mongoose connection.
+ * Used to verify the incoming BetterAuth session cookie directly against the
+ * shared database instead of calling back to the frontend over HTTP.
+ */
+const getServerAuth = () => {
+  const client = mongoose.connection.getClient();
+  const cached = globalThis.__krishiHaatExpressAuth;
+  if (cached && cached.client === client) {
+    return cached.auth;
+  }
+
+  const db = client.db(process.env.DB_NAME || "krishi-haat");
+  const baseURL = (
+    process.env.BETTER_AUTH_URL ||
+    process.env.FRONTEND_URL ||
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+
+  const auth = betterAuth({
+    secret: process.env.BETTER_AUTH_SECRET,
+    baseURL,
+    database: mongodbAdapter(db, { client }),
+  });
+
+  globalThis.__krishiHaatExpressAuth = { client, auth };
+  return auth;
+};
+
+/**
+ * Resolve the BetterAuth session user for the incoming cookie.
+ * Verification happens locally (signed cookie + session collection in MongoDB),
+ * so it does not depend on the backend being able to reach FRONTEND_URL.
  */
 export const getSessionUser = async (req) => {
   const cookie = req.headers.cookie;
   if (!cookie) return null;
 
-  const frontendUrl = (
-    process.env.FRONTEND_URL || "http://localhost:3000"
-  ).replace(/\/$/, "");
-
-  const response = await fetch(`${frontendUrl}/api/auth/get-session`, {
-    headers: { cookie },
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!response.ok) return null;
-  const data = await response.json().catch(() => null);
-  return data?.user || null;
+  try {
+    const auth = getServerAuth();
+    const session = await auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    return session?.user || null;
+  } catch {
+    return null;
+  }
 };
 
 /** Extract and verify the Bearer token, then load the live user from MongoDB. */

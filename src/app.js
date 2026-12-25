@@ -1,5 +1,7 @@
 import express from "express";
 import cors from "cors";
+import mongoose from "mongoose";
+import { connectDB } from "./config/db.js";
 import cropRouter from "./modules/crop/crop.route.js";
 import batchRouter from "./modules/batch/batch.route.js";
 import orderRouter from "./modules/order/order.route.js";
@@ -47,6 +49,36 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
+
+// Serverless runtimes (Vercel) import this app directly without running
+// server.js, so make sure MongoDB is connected before handling API requests.
+// Locally, server.js already connects before listen(), so this is a no-op.
+let dbConnectPromise = null;
+
+const ensureDbConnected = async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState === 1) return next();
+
+    if (mongoose.connection.readyState === 2) {
+      await mongoose.connection.asPromise();
+      return next();
+    }
+
+    if (!dbConnectPromise) {
+      dbConnectPromise = connectDB().catch((error) => {
+        dbConnectPromise = null;
+        throw error;
+      });
+    }
+
+    await dbConnectPromise;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+app.use("/api", ensureDbConnected);
 
 // Token exchange (BetterAuth cookie -> JWT) and role-based routers
 app.use("/api/auth", authRouter);
